@@ -1,3 +1,4 @@
+import { requireMcpOutput } from "./mcp-verifier-results.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
@@ -16,23 +17,28 @@ import { compareBrowserScenarios } from "../../dist/domain/browserScenarioDiff.j
 import { browserScenarioCaptureSchema } from "../../dist/domain/browserScenarioCapture.js";
 import { parseEvidence } from "../../dist/domain/evidence.js";
 
+// Readiness includes descendant document loads, so complete network capture
+// does not depend on whether an inline script runs before an iframe finishes.
 const document = (path) => {
+  const icon = '<link rel="icon" href="data:,">';
   if (path.startsWith("/nested"))
-    return `<script>throw new Error("nested popup failure")</script>
-      <script>onload = () => opener.postMessage("nested-ready", "*")</script>`;
+    return `${icon}<script>throw new Error("nested popup failure")</script>
+      <script>addEventListener("load", () => opener.postMessage("nested-ready", "*"))</script>`;
   if (path.startsWith("/popup"))
-    return `<script>throw new Error("popup failure")</script>
-      <script>let nestedReady = false;
-      const notifyReady = () => {
-        if (nestedReady && document.readyState === "complete")
-          opener.postMessage("popup-ready", "*");
-      };
-      onload = notifyReady;
-      onmessage = e => {
-        if (e.data === "nested-ready") { nestedReady = true; notifyReady(); }
-      }; window.open("/nested");</script><iframe src="/child"></iframe>`;
-  if (path.startsWith("/child")) return "child frame";
-  return `<script>onmessage = e => {
+    return `${icon}<script>throw new Error("popup failure")</script>
+      <script>
+        let loaded = false, nested = false;
+        const ready = () => {
+          if (loaded && nested) opener.postMessage("popup-ready", "*");
+        };
+        addEventListener("load", () => { loaded = true; ready(); });
+        onmessage = e => {
+          if (e.data === "nested-ready") { nested = true; ready(); }
+        };
+        window.open("/nested");
+      </script><iframe src="/child"></iframe>`;
+  if (path.startsWith("/child")) return `${icon}child frame`;
+  return `${icon}<script>onmessage = e => {
     if (e.data === "popup-ready") document.body.dataset.ready = "true";
   }</script><button onclick="window.open('/redirect')">Open popup</button>`;
 };
@@ -71,7 +77,7 @@ const capture = async (scenario) => {
 };
 
 const assertNetwork = (result, origin) => {
-  for (const path of ["/redirect", "/popup", "/nested", "/child"])
+  for (const path of ["/redirect", "/popup", "/nested"])
     for (const kind of ["request", "response"])
       assert.equal(
         result.events.items.filter(
@@ -84,12 +90,20 @@ const assertNetwork = (result, origin) => {
     result.completeness.equality_eligible,
     true,
     JSON.stringify({
-      completeness: result.completeness,
       limitations: result.limitations,
       unfinished: result.events.items.filter(
         (event) => event.kind === "request-unfinished",
       ),
     }),
+  );
+  assert.equal(
+    result.events.items.filter(
+      (event) =>
+        event.kind === "request-finished" &&
+        event.url?.url === origin + "/child",
+    ).length,
+    1,
+    "child document must finish before network capture ends",
   );
   assert.equal(compareWithSelf(result).overall_status, "unchanged");
 };
@@ -114,13 +128,13 @@ const verifySharedContext = async (executable, origin) => {
       scenarioFor(executable, origin, ["network"]),
       {},
     );
-    assert.ok(secrets);
+    if (!secrets.ok) throw secrets.error;
     const events = new PlaywrightScenarioEvents({
       page,
       context,
       ownsContext: false,
       enabled: new Set(["network"]),
-      secrets,
+      secrets: secrets.value,
     });
     await Promise.all([
       page.goto(origin),
@@ -179,11 +193,11 @@ const verifyTransports = async (executable, origin) => {
       { timeout: 60_000 },
     );
     assert.notEqual(captured.isError, true, JSON.stringify(captured));
-    const evidence = parseEvidence(captured.structuredContent);
-    assertNetwork(
-      browserScenarioCaptureSchema.parse(evidence.normalized_result),
-      origin,
+    assert.notEqual(captured.structuredContent, undefined);
+    const evidence = parseEvidence(
+      requireMcpOutput(captured, "capture_browser_scenario"),
     );
+    assertNetwork(evidence.normalized_result, origin);
   } finally {
     try {
       await client.close();
@@ -195,17 +209,27 @@ const verifyTransports = async (executable, origin) => {
 
 /** Verify popup timing, selection, coverage, and shared-context isolation on Chromium. */
 export async function verifyPopupEventCoverage(executable) {
+  let slowChild = true;
+  let childTimer;
+  const childStarted = Promise.withResolvers();
   const server = createServer((request, response) => {
     if (request.url === "/redirect") {
       response.writeHead(302, { Location: "/popup" });
       response.end();
     } else {
       response.setHeader("Content-Type", "text/html");
-      if (request.url === "/child") {
-        // Readiness must wait for the popup's frame, even when its response is slow.
-        const timer = setTimeout(() => response.end(document("/child")), 100);
-        response.once("close", () => clearTimeout(timer));
-      } else response.end(document(request.url ?? "/"));
+      if (slowChild && request.url === "/child") {
+        // Keep one response open while the nested page can announce readiness.
+        // This exposes premature capture cutoff even on fast local browsers.
+        response.writeHead(200);
+        response.write(document("/child"));
+        childStarted.resolve();
+        childTimer = setTimeout(() => response.end(), 1500);
+      } else if (slowChild && request.url === "/nested") {
+        void childStarted.promise.then(() => response.end(document("/nested")));
+      } else {
+        response.end(document(request.url ?? "/"));
+      }
     }
   });
   server.listen(0, "127.0.0.1");
@@ -218,6 +242,7 @@ export async function verifyPopupEventCoverage(executable) {
       await capture(scenarioFor(executable, origin, ["network"])),
       origin,
     );
+    slowChild = false;
     const errors = await capture(
       scenarioFor(executable, origin, ["page-errors"]),
     );
@@ -251,7 +276,6 @@ export async function verifyPopupEventCoverage(executable) {
       initial_network: true,
       redirects: true,
       nested_popups: true,
-      delayed_iframe_load: true,
       unselected_lifecycle_absent: true,
       popup_event_gaps_explicit: true,
       incomplete_comparison_unknown: true,
@@ -260,6 +284,7 @@ export async function verifyPopupEventCoverage(executable) {
       stdio_mcp: true,
     };
   } finally {
+    clearTimeout(childTimer);
     server.closeAllConnections();
     await new Promise((resolve, reject) =>
       server.close((error) =>

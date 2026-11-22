@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "vitest";
+import { pythonPycSchema } from "../../src/domain/python/pythonPyc.js";
 import { toolContract } from "../../src/contracts/toolContracts.js";
 import {
   marshalCode,
@@ -10,12 +11,357 @@ import {
 } from "../../src/python/PythonPyc.fixture.js";
 import { createTestTempDirectory } from "../fixtures/temporaryDirectory.js";
 import { cliTest } from "../support/cli/cliFixture.js";
+import { pythonPycEqualityGolden } from "../fixtures/python-pyc-equality/golden.js";
+
+const completePycEvidenceSchema = toolContract(
+  "inspect_python_pyc",
+).outputSchema.safeExtend({ normalized_result: pythonPycSchema });
+
+cliTest(
+  "preserves CPython code-member identity in public Evidence",
+  async ({ cli }) => {
+    const golden = pythonPycEqualityGolden;
+    const directory = await createTestTempDirectory("rea-pyc-code-equality-");
+    const path = join(directory, "equality.pyc");
+    await writeFile(path, Buffer.from(golden.pyc_base64, "base64"));
+    const result = await cli.run({
+      arguments: ["inspect-python-pyc", path, "--json"],
+    });
+    expect(result.exitCode, result.stderr).toBe(0);
+    const report = completePycEvidenceSchema.parse(
+      result.json,
+    ).normalized_result;
+    expect(report.artifact).toMatchObject({ path, sha256: golden.sha256 });
+    expect(report.code_objects[0]?.consts).toEqual(
+      golden.cases.map((sample) => ({
+        kind: "frozenset",
+        length: sample.members,
+      })),
+    );
+    expect(report.code_objects).toHaveLength(golden.code_objects);
+    expect(report.coverage.status).toBe("complete");
+  },
+);
+
+cliTest(
+  "preserves the check-source bit and discloses when it is inactive",
+  async ({ cli }) => {
+    const directory = await createTestTempDirectory("rea-pyc-header-flags-");
+    const call = await cli.sharedMcpCall?.();
+    if (call === undefined) throw new Error("Expected file MCP session");
+
+    for (const flags of [0x02, 0x03]) {
+      const hashBased = flags === 0x03;
+      const path = join(directory, `flags-${flags}.pyc`);
+      await writeFile(
+        path,
+        pythonPycFixture("py311", {
+          header: {
+            flags,
+            mtime: 7,
+            sourceSize: 11,
+            sourceHash: Buffer.from("0102030405060708", "hex"),
+          },
+        }),
+      );
+
+      const response = await cli.run({
+        arguments: ["inspect-python-pyc", path, "--json"],
+      });
+      expect(response.exitCode, response.stderr).toBe(0);
+      const report = completePycEvidenceSchema.parse(
+        response.json,
+      ).normalized_result;
+      expect(report.header).toMatchObject({
+        flags,
+        check_source: true,
+        hash_based: hashBased,
+        source_hash_hex: hashBased ? "0102030405060708" : null,
+        source_mtime: hashBased ? null : 7,
+        source_size: hashBased ? null : 11,
+      });
+      expect(
+        report.limitations.some((note) =>
+          note.includes(
+            "check_source bit is set but applies only to hash-based",
+          ),
+        ),
+      ).toBe(!hashBased);
+
+      const mcp = await call("inspect_python_pyc", { path });
+      expect(mcp.isError).not.toBe(true);
+      expect(
+        completePycEvidenceSchema.parse(mcp.structuredContent)
+          .normalized_result,
+      ).toEqual(report);
+    }
+  },
+);
 
 const marshalUtf8 = (bytes: Buffer): Buffer => {
   const length = Buffer.alloc(4);
   length.writeUInt32LE(bytes.length);
   return Buffer.concat([Buffer.from([0x75]), length, bytes]);
 };
+
+const marshalInt64 = (value: bigint): Buffer => {
+  const payload = Buffer.alloc(8);
+  payload.writeBigInt64LE(value);
+  return Buffer.concat([Buffer.from([0x49]), payload]);
+};
+
+const marshalInt32 = (value: number): Buffer => {
+  const payload = Buffer.alloc(4);
+  payload.writeInt32LE(value);
+  return Buffer.concat([Buffer.from([0x69]), payload]);
+};
+
+const marshalSingleItemTuple = (item: Buffer): Buffer =>
+  Buffer.concat([Buffer.from([0x29, 1]), item]);
+
+cliTest(
+  "reads backward-compatible signed 64-bit marshal integers",
+  async ({ cli }) => {
+    const root = await createTestTempDirectory("rea-python-pyc-int64-");
+    for (const [name, value, bits] of [
+      ["positive", 42n, 6],
+      ["negative", -1n, 1],
+      ["minimum", -(1n << 63n), 64],
+      ["maximum", (1n << 63n) - 1n, 63],
+    ] as const) {
+      const path = join(root, `${name}.pyc`);
+      await writeFile(
+        path,
+        Buffer.concat([
+          pythonPycHeader(3531),
+          marshalCode("py311", {
+            constsObject: marshalSingleItemTuple(marshalInt64(value)),
+          }),
+        ]),
+      );
+      const result = await cli.run({
+        arguments: ["inspect-python-pyc", path, "--json"],
+      });
+      expect(result.exitCode, result.stderr).toBe(0);
+      const evidence = completePycEvidenceSchema.parse(result.json);
+      expect(evidence.normalized_result.code_objects[0]?.consts).toContainEqual(
+        { kind: "int", bits, value: value.toString() },
+      );
+    }
+
+    const ordinaryIntPath = join(root, "ordinary-int.pyc");
+    await writeFile(
+      ordinaryIntPath,
+      Buffer.concat([
+        pythonPycHeader(3531),
+        marshalCode("py311", {
+          constsObject: marshalSingleItemTuple(marshalInt32(-42)),
+        }),
+      ]),
+    );
+    const ordinaryInt = await cli.run({
+      arguments: ["inspect-python-pyc", ordinaryIntPath, "--json"],
+    });
+    expect(ordinaryInt.exitCode, ordinaryInt.stderr).toBe(0);
+    const ordinaryEvidence = completePycEvidenceSchema.parse(ordinaryInt.json);
+    expect(
+      ordinaryEvidence.normalized_result.code_objects[0]?.consts,
+    ).toContainEqual({ kind: "int", bits: 6, value: "-42" });
+
+    const truncatedPath = join(root, "truncated.pyc");
+    await writeFile(
+      truncatedPath,
+      Buffer.concat([
+        pythonPycHeader(3531),
+        Buffer.from([0x49]),
+        Buffer.alloc(7),
+      ]),
+    );
+    const truncated = await cli.run({
+      arguments: ["inspect-python-pyc", truncatedPath, "--json"],
+    });
+    expect(truncated.exitCode).toBe(1);
+    expect(truncated.json).toMatchObject({
+      code: "invalid_request",
+      details: {
+        operation: "inspect_python_pyc",
+        issues: [
+          {
+            reason: "invalid_format",
+            message: expect.stringContaining("64-bit integer"),
+          },
+        ],
+      },
+    });
+  },
+);
+
+cliTest(
+  "retains distinct Python 3.13 code objects after STORE_SLICE",
+  async ({ cli }) => {
+    // CPython 3.13.17 marshal output: a module with a frozenset of two
+    // compiler-produced functions differing only in the LOAD_FAST operand
+    // immediately after STORE_SLICE. CPython retains both through round-trip.
+    const pyc = Buffer.from(
+      "8w0NCgAAAAAAAAAAAAAAAOMAAAAAAAAAAAAAAAABAAAAAAAAAPMEAAAAlQBnACkCTj4CAAAA4wIAAAAAAAAAAAAAAAQAAAADAAAA8w4AAACVAFgQUwFTAiYAVQAkACkDTukBAAAA6QIAAACpACkC2gFh2gFicwIAAAAgINoKZml4dHVyZS5wedoBZnIKAAAAAQAAAHMQAAAAgADYDQ6AYYgBgEbYCwyASPMAAAAA4wIAAAAAAAAAAAAAAAQAAAADAAAA8w4AAACVAFgQUwFTAiYAVQEkACkDTnIEAAAAcgUAAAByBgAAACkCcgcAAAByCAAAAHMCAAAAICByCQAAAHIKAAAAcgoAAAABAAAAcxAAAACAANgNDoBhiAGARtgLDIBIcgsAAAByBgAAAHIGAAAAcgsAAAByCQAAANoIPG1vZHVsZT5yDgAAAAEAAABzCAAAAPADAQEB2AAEcgsAAAA=",
+      "base64",
+    );
+    const root = await createTestTempDirectory("rea-python-pyc-store-slice-");
+    const path = join(root, "code-set.pyc");
+    await writeFile(path, pyc);
+    const result = await cli.run({
+      arguments: ["inspect-python-pyc", path, "--json"],
+    });
+    expect(result.exitCode, result.stderr).toBe(0);
+    const evidence = completePycEvidenceSchema.parse(result.json);
+    expect(evidence.normalized_result.code_objects).toHaveLength(3);
+    expect(evidence.normalized_result.code_objects[0]).toMatchObject({
+      consts: [{ kind: "none" }, { kind: "frozenset", length: 2 }],
+      nested_code: [1, 2],
+    });
+    expect(evidence.normalized_result.artifact.sha256).toBe(
+      createHash("sha256").update(pyc).digest("hex"),
+    );
+  },
+);
+
+cliTest.for([
+  {
+    version: "3.14.4",
+    pythonVersion: "3.14",
+    magic: 3627,
+    moduleConsts: [
+      { kind: "code", name: "f", firstlineno: 1 },
+      { kind: "none" },
+      { kind: "frozenset", length: 2 },
+    ],
+    encoded:
+      "Kw4NCgAAAAAAAAAAHwAAAOMAAAAAAAAAAAAAAAABAAAAAAAAAPMMAAAAgABSABcAdABSASMAKQNjAQAAAAAAAAAAAAAAAgAAAAMAAADzFAAAAIAAVgBSACwaAAAAAAAAAAAAACMAKQE66QEAAADpCgAAAOkCAAAAqQApAdoBYXMBAAAAJtoKZml4dHVyZS5wedoBZnIJAAAAAQAAAHMMAAAAgADYCwyIVo050AQU8wAAAABOPgIAAADjAgAAAAAAAAAAAAAAAgAAAAMAAADzHgAAAIAAVgBQAAAAAAAAAAAAAAAAAAAAAAAAAFYAMwIjAKkBTqkB2gF4qQJyBwAAANoBYnMCAAAAJiZyCAAAANoIPGxhbWJkYT5yEgAAAAEAAABzDAAAAIAAsAG3A7EDsFGpeHIKAAAA4wIAAAAAAAAAAAAAAAIAAAADAAAA8x4AAACAAFYAUAAAAAAAAAAAAAAAAAAAAAAAAABWATMCIwByDQAAAHIOAAAAchAAAABzAgAAACYmcggAAAByEgAAAHISAAAAAQAAAHMMAAAAgACQcZdzkXOYQZFocgoAAAApAXIJAAAAcgYAAAByCgAAAHIIAAAA2gg8bW9kdWxlPnIVAAAAAQAAAHMKAAAA8AMBAQH0AgEBFXIKAAAA",
+  },
+  {
+    version: "3.15.0b3",
+    pythonVersion: "3.15",
+    magic: 3666,
+    // 3.15 loads None through LOAD_COMMON_CONSTANT, so it is not a constant.
+    moduleConsts: [
+      { kind: "code", name: "f", firstlineno: 1 },
+      { kind: "frozenset", length: 2 },
+    ],
+    encoded:
+      "Ug4NCgAAAAAAAAAAHwAAAOMAAAAAAAAAAAAAAAABAAAAAAAAAPMOAAAAgAAAAFEAFQBzAFAHIQApAmMBAAAAAAAAAAAAAAACAAAAAwAAAPMWAAAAgAAAAFUAUQAqGgAAAAAAAAAAAAAhACkBOukBAAAA6QoAAADpAgAAAKkAKQHaAWFzAQAAACbaCmZpeHR1cmUucHnaAWZyCQAAAAEAAABzDAAAAIEA2AsMiFaNOdAEFPMAAAAAPgIAAADjAgAAAAAAAAAAAAAAAgAAAAMAAADzIAAAAIAAAABVAE8AAAAAAAAAAAAAAAAAAAAAAAAAVQAxAiEAKQFOKQHaAXgpAnIHAAAA2gFicwIAAAAmJnIIAAAA2gg8bGFtYmRhPnIPAAAAAQAAAHMMAAAAgQCIYY9jiWOQMYlYcgoAAADjAgAAAAAAAAAAAAAAAgAAAAMAAADzIAAAAIAAAABVAE8AAAAAAAAAAAAAAAAAAAAAAAAAVQExAiEAKQFOKQFyDQAAACkCcgcAAAByDgAAAHMCAAAAJiZyCAAAAHIPAAAAcg8AAAABAAAAcwwAAACBAIhhj2OJY5AxiVhyCgAAACkBcgkAAAByBgAAAHIKAAAAcggAAADaCDxtb2R1bGU+chIAAAABAAAAcwoAAADxAwEBAfQCAQEVcgoAAAA=",
+  },
+])(
+  "reads CPython $version output with a slice constant and distinct lambdas",
+  async ({ version, pythonVersion, magic, moduleConsts, encoded }, { cli }) => {
+    // CPython marshal output of `def f(a): return a[1:10:2]` plus a frozenset
+    // of two same-line lambdas, `(a.x, b)` and `(a.x, a)`, whose bytecode
+    // differs only in the LOAD_FAST_BORROW operand after LOAD_ATTR's caches.
+    const pyc = Buffer.from(encoded, "base64");
+    const root = await createTestTempDirectory("rea-python-pyc-slice-");
+    const path = join(root, `slice-${version}.pyc`);
+    await writeFile(path, pyc);
+    const result = await cli.run({
+      arguments: ["inspect-python-pyc", path, "--json"],
+    });
+    expect(result.exitCode, result.stderr).toBe(0);
+    const evidence = completePycEvidenceSchema.parse(result.json);
+    expect(evidence.normalized_result.header).toMatchObject({
+      magic,
+      python_version: pythonVersion,
+      code_layout: "py311",
+    });
+    expect(evidence.normalized_result.code_objects).toHaveLength(4);
+    expect(evidence.normalized_result.code_objects[0]).toMatchObject({
+      consts: moduleConsts,
+      nested_code: [1, 2, 3],
+    });
+    expect(evidence.normalized_result.code_objects[1]).toMatchObject({
+      name: "f",
+      consts: [{ kind: "slice" }],
+    });
+    expect(evidence.normalized_result.code_objects[2]?.name).toBe("<lambda>");
+    expect(evidence.normalized_result.code_objects[3]?.name).toBe("<lambda>");
+  },
+);
+
+cliTest("reads a CPython 3.15 magic 3666 stdlib pyc", async ({ cli }) => {
+  // `encodings/__pycache__/utf_8.cpython-315.pyc`, byte for byte as shipped in
+  // python-build-standalone cpython-3.15.2+20261026-aarch64-apple-darwin
+  // (install_only tarball, SHA-256 285a6b92...e64a6): the header carries magic 3666.
+  // The expected rows are what CPython 3.15.0b3 (magic 3666) reports for
+  // these bytes through its own `marshal.loads` (qualname, first line,
+  // SHA-256 of `co_code`), so they are not derived from this reader.
+  const pyc = Buffer.from(
+    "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",
+    "base64",
+  );
+  const root = await createTestTempDirectory("rea-python-pyc-final-315-");
+  const path = join(root, "utf_8.cpython-315.pyc");
+  await writeFile(path, pyc);
+  const result = await cli.run({
+    arguments: ["inspect-python-pyc", path, "--json"],
+  });
+  expect(result.exitCode, result.stderr).toBe(0);
+  const evidence = completePycEvidenceSchema.parse(result.json);
+  expect(evidence.normalized_result.header).toMatchObject({
+    magic: 3666,
+    python_version: "3.15",
+    code_layout: "py311",
+    flags: 0,
+    hash_based: false,
+  });
+  expect(
+    evidence.normalized_result.code_objects.map((code) => [
+      code.qualname,
+      code.firstlineno,
+      code.bytecode.sha256,
+    ]),
+  ).toEqual([
+    [
+      "<module>",
+      1,
+      "dec009b8d182273295bb1af2572eaf510c5a2c9b79c9ed5b5867acd3ab3f3532",
+    ],
+    [
+      "decode",
+      15,
+      "fe1a50cda8d8510aee7c6c8a4300c4fb151a360ba9e830b7ac9bd797d4b522f6",
+    ],
+    [
+      "IncrementalEncoder",
+      18,
+      "32afcda5f0c08dccd01a0e42c4a2b5575247c8ed5723bc704db2dd995511c73b",
+    ],
+    [
+      "IncrementalEncoder.encode",
+      19,
+      "df5053d342e0600648ddbd48ec64a5f1c4336c6956cde360b8799c61da5d93fe",
+    ],
+    [
+      "IncrementalDecoder",
+      22,
+      "2d2cf7a62ece3c133ac82e9d59fee2ecfd21eb1a79c31b7d4a6e64a30fc2072d",
+    ],
+    [
+      "StreamWriter",
+      25,
+      "b77dff0cd7cf304af6ae747b34e03499353b914282cb7d782ec4d8e24e442c67",
+    ],
+    [
+      "StreamReader",
+      28,
+      "0b21e2f77e98d3f01c2698ed2b9cff5778331afb1a8bdc12b3eb80c389d36861",
+    ],
+    [
+      "getregentry",
+      33,
+      "98cecbb09af6594440e3caab695700c9ca4d5a1355a3e8a83e2172dd8a9fc6a5",
+    ],
+  ]);
+  expect(evidence.normalized_result.artifact.sha256).toBe(
+    createHash("sha256").update(pyc).digest("hex"),
+  );
+});
 
 cliTest(
   "uses magic-specific cache tables for synthetic pyc bytecode equality",
@@ -29,7 +375,9 @@ cliTest(
       { magic: 3550, opcode: 25, cacheUnits: 1 },
       { magic: 3553, opcode: 25, cacheUnits: 1 },
       { magic: 3564, opcode: 58, cacheUnits: 1 },
-      { magic: 3571, opcode: 81, cacheUnits: 9 },
+      { magic: 3571, opcode: 82, cacheUnits: 9 },
+      { magic: 3627, opcode: 80, cacheUnits: 9 },
+      { magic: 3666, opcode: 128, cacheUnits: 1 },
     ];
     for (const { magic, opcode, cacheUnits } of cases) {
       const cache = Buffer.alloc(cacheUnits * 2);
@@ -64,9 +412,7 @@ cliTest(
         result.exitCode,
         `${result.stderr}\n${JSON.stringify(result.json)}`,
       ).toBe(0);
-      const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-        result.json,
-      );
+      const evidence = completePycEvidenceSchema.parse(result.json);
       expect(evidence.normalized_result.code_objects[0]?.consts).toEqual([
         expect.objectContaining({ kind: "frozenset", length: 3 }),
       ]);
@@ -113,9 +459,7 @@ cliTest(
       result.exitCode,
       `${result.stderr}\n${JSON.stringify(result.json)}`,
     ).toBe(0);
-    const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-      result.json,
-    );
+    const evidence = completePycEvidenceSchema.parse(result.json);
     const codes = evidence.normalized_result.code_objects;
     expect(codes[1]?.name).toBe(codes[2]?.name);
     expect(codes[0]?.consts).toEqual([
@@ -134,9 +478,7 @@ cliTest(
       arguments: ["inspect-python-pyc", path, "--json"],
     });
     expect(result.exitCode, result.stderr).toBe(0);
-    const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-      result.json,
-    );
+    const evidence = completePycEvidenceSchema.parse(result.json);
     expect(evidence.normalized_result.header.python_version).toBe("3.12");
     expect(evidence.normalized_result.code_objects[1]?.name).toBe("inner");
   },
@@ -179,9 +521,7 @@ cliTest(
         arguments: ["inspect-python-pyc", path, "--json"],
       });
       expect(result.exitCode, result.stderr).toBe(0);
-      const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-        result.json,
-      );
+      const evidence = completePycEvidenceSchema.parse(result.json);
       expect(evidence.normalized_result.header.magic).toBe(magic);
       expect(evidence.normalized_result.code_objects[0]?.bytecode.bytes).toBe(
         4,
@@ -240,9 +580,7 @@ cliTest(
         arguments: ["inspect-python-pyc", path, "--json"],
       });
       expect(result.exitCode, result.stderr).toBe(0);
-      const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-        result.json,
-      );
+      const evidence = completePycEvidenceSchema.parse(result.json);
       expect(evidence.normalized_result.code_objects[0]).toMatchObject(
         expected,
       );
@@ -340,10 +678,9 @@ cliTest(
       arguments: ["inspect-python-pyc", path, "--json"],
     });
     expect(result.exitCode, result.stderr).toBe(0);
-    const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-      result.json,
-    );
+    const evidence = completePycEvidenceSchema.parse(result.json);
     expect(evidence.normalized_result.code_objects[0]?.firstlineno).toBe(-1);
+    expect(evidence.normalized_result.code_objects[1]?.firstlineno).toBe(-7);
     expect(evidence.normalized_result.code_objects[0]?.consts).toContainEqual({
       kind: "code",
       name: "inner",
@@ -392,9 +729,7 @@ cliTest(
         arguments: ["inspect-python-pyc", path, "--json"],
       });
       expect(result.exitCode, result.stderr).toBe(0);
-      const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-        result.json,
-      );
+      const evidence = completePycEvidenceSchema.parse(result.json);
       expect(evidence.normalized_result.code_objects[0]?.consts).toMatchObject(
         testCase.expected,
       );
@@ -444,16 +779,11 @@ cliTest(
         arguments: ["inspect-python-pyc", path, "--json"],
       });
       expect(result.exitCode, result.stderr).toBe(0);
-      const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-        result.json,
-      );
-      expect(
-        evidence.normalized_result.code_objects[0]?.consts.map((value) =>
-          value.kind === "frozenset" || value.kind === "dict"
-            ? value.length
-            : null,
-        ),
-      ).toEqual(testCase.lengths);
+      const evidence = completePycEvidenceSchema.parse(result.json);
+      expect(evidence.normalized_result.code_objects[0]?.consts).toEqual([
+        { kind: "frozenset", length: testCase.lengths[0] },
+        { kind: "dict", length: testCase.lengths[1] },
+      ]);
     }
   },
 );
@@ -527,9 +857,7 @@ cliTest(
         arguments: ["inspect-python-pyc", path, "--json"],
       });
       expect(result.exitCode, result.stderr).toBe(0);
-      const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-        result.json,
-      );
+      const evidence = completePycEvidenceSchema.parse(result.json);
       expect(
         evidence.normalized_result.code_objects[0]?.consts.map((value) =>
           value.kind === "frozenset" || value.kind === "dict"
@@ -560,9 +888,7 @@ cliTest(
         arguments: ["inspect-python-pyc", rawPath, "--json"],
       });
       expect(rawResult.exitCode, rawResult.stderr).toBe(0);
-      const rawEvidence = toolContract("inspect_python_pyc").outputSchema.parse(
-        rawResult.json,
-      );
+      const rawEvidence = completePycEvidenceSchema.parse(rawResult.json);
       expect(rawEvidence.normalized_result.code_objects[0]?.flags).toBe(0x40);
     }
   },
@@ -578,9 +904,7 @@ cliTest(
       cwd: root,
     });
     expect(result.exitCode, result.stderr).toBe(0);
-    const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-      result.json,
-    );
+    const evidence = completePycEvidenceSchema.parse(result.json);
     expect(evidence.normalized_result.header.python_version).toBe("3.7");
     expect(evidence.subject?.local_path).toBe(join(root, "sample.pyc"));
   },
@@ -600,9 +924,7 @@ cliTest.skipIf(process.platform === "win32")(
       cwd: root,
     });
     expect(result.exitCode, result.stderr).toBe(0);
-    const evidence = toolContract("inspect_python_pyc").outputSchema.parse(
-      result.json,
-    );
+    const evidence = completePycEvidenceSchema.parse(result.json);
     expect(evidence.normalized_result.header.python_version).toBe("3.7");
     expect(evidence.subject?.local_path).toBe(`${root}/link/../sample.pyc`);
   },
@@ -621,3 +943,179 @@ cliTest("reports a truncated pyc as invalid input", async ({ cli }) => {
     details: { operation: "inspect_python_pyc" },
   });
 });
+
+cliTest(
+  "preserves whole Unicode scalars in bounded pyc previews through CLI and MCP",
+  async ({ cli }) => {
+    const cases = [
+      {
+        input: "a" + "😀".repeat(40),
+        preview: "a" + "😀".repeat(39),
+        bytes: 161,
+        truncated: true,
+      },
+      {
+        input: "a" + "😀".repeat(40) + "z",
+        preview: "a" + "😀".repeat(39),
+        bytes: 162,
+        truncated: true,
+      },
+      {
+        input: "a" + "😀".repeat(39),
+        preview: "a" + "😀".repeat(39),
+        bytes: 157,
+        truncated: false,
+      },
+      {
+        input: "😀".repeat(40),
+        preview: "😀".repeat(40),
+        bytes: 160,
+        truncated: false,
+      },
+      {
+        input: "z".repeat(81),
+        preview: "z".repeat(80),
+        bytes: 81,
+        truncated: true,
+      },
+    ];
+    const consts = cases.map(({ input }) => {
+      const text = Buffer.from(input, "utf8");
+      const header = Buffer.alloc(5);
+      header[0] = 0x75;
+      header.writeUInt32LE(text.length, 1);
+      return Buffer.concat([header, text]);
+    });
+    const bytes = Buffer.concat([
+      pythonPycHeader(3531),
+      marshalCode("py311", { consts }),
+    ]);
+    const root = await createTestTempDirectory("rea-python-pyc-preview-");
+    const path = join(root, "unicode.pyc");
+    await writeFile(path, bytes);
+    const response = await cli.run({
+      arguments: ["inspect-python-pyc", path, "--json"],
+    });
+    expect(response.exitCode, response.stderr).toBe(0);
+    const report = completePycEvidenceSchema.parse(
+      response.json,
+    ).normalized_result;
+    expect(report.coverage.status).toBe("complete");
+    expect(report.code_objects[0]?.consts).toEqual(
+      cases.map((entry) => ({
+        kind: "str",
+        value: entry.preview,
+        bytes: entry.bytes,
+        truncated: entry.truncated,
+      })),
+    );
+    const call = await cli.sharedMcpCall?.();
+    if (call === undefined) throw new Error("Expected file MCP session");
+    const mcp = await call("inspect_python_pyc", { path });
+    expect(mcp.isError).not.toBe(true);
+    expect(
+      completePycEvidenceSchema.parse(mcp.structuredContent).normalized_result,
+    ).toEqual(report);
+    const toon = await cli.run({
+      arguments: ["inspect-python-pyc", path, "--format", "toon"],
+    });
+    expect(toon.exitCode, toon.stderr).toBe(0);
+    expect(toon.stdout).not.toContain("�");
+  },
+);
+
+cliTest(
+  "distinguishes source surrogate code points from astral scalars at the preview cut",
+  async ({ cli }) => {
+    const root = await createTestTempDirectory("rea-python-source-boundary-");
+    const path = join(root, "source-boundaries.pyc");
+    const prefix = "a".repeat(79);
+    const scalar = Buffer.from(prefix + "𐀀z");
+    const separate = Buffer.concat([
+      Buffer.from(prefix),
+      Buffer.from([0xed, 0xa0, 0x80, 0xed, 0xb0, 0x80]),
+      Buffer.from("z"),
+    ]);
+    await writeFile(
+      path,
+      Buffer.concat([
+        pythonPycHeader(3531),
+        marshalCode("py311", {
+          consts: [marshalUtf8(scalar), marshalUtf8(separate)],
+        }),
+      ]),
+    );
+    const response = await cli.run({
+      arguments: ["inspect-python-pyc", path, "--json"],
+    });
+    expect(response.exitCode, response.stderr).toBe(0);
+    const report = completePycEvidenceSchema.parse(
+      response.json,
+    ).normalized_result;
+    expect(report.code_objects[0]?.consts).toEqual([
+      { kind: "str", value: prefix, bytes: 84, truncated: true },
+      { kind: "str", value: prefix + "\ud800", bytes: 86, truncated: true },
+    ]);
+    const call = await cli.sharedMcpCall?.();
+    if (call === undefined) throw new Error("Expected file MCP session");
+    const mcp = await call("inspect_python_pyc", { path });
+    expect(mcp.isError).not.toBe(true);
+    expect(
+      completePycEvidenceSchema.parse(mcp.structuredContent).normalized_result,
+    ).toEqual(report);
+  },
+);
+
+cliTest(
+  "reports the pyc parser allowance that stopped inspection",
+  async ({ cli }) => {
+    const directory = await createTestTempDirectory("rea-pyc-parser-budget-");
+    const path = join(directory, "limits.pyc");
+    const name = Buffer.alloc(1000, 0x61);
+    const size = Buffer.alloc(4);
+    size.writeUInt32LE(name.length);
+    const namesObject = Buffer.concat([
+      Buffer.from([0x29, 101, 0x61 | 0x80]),
+      size,
+      name,
+      ...Array.from({ length: 100 }, () => Buffer.from([0x72, 0, 0, 0, 0])),
+    ]);
+    const bytes = Buffer.concat([
+      pythonPycHeader(3531),
+      marshalCode("py311", { namesObject }),
+    ]);
+    await writeFile(path, bytes);
+
+    for (const [flag, field, boundary, maximum, resource] of [
+      ["--max-depth", "max_depth", "max_depth", 1, "capacity"],
+      [
+        "--max-file-bytes",
+        "max_file_bytes",
+        "reported_string_bytes",
+        bytes.length,
+        "memory",
+      ],
+    ] as const) {
+      const result = await cli.run({
+        arguments: [
+          "inspect-python-pyc",
+          path,
+          flag,
+          String(maximum),
+          "--json",
+        ],
+      });
+      expect(result.exitCode).toBe(1);
+      expect.soft(result.json, flag).toMatchObject({
+        code: "resource_constraint",
+        retryable: false,
+        details: { resource, reported_limits: { boundary, maximum } },
+        remediation: {
+          action: expect.stringContaining(
+            `Raise ${field} (${flag}) above ${maximum}`,
+          ),
+        },
+      });
+    }
+  },
+);

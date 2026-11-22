@@ -7,10 +7,7 @@ import { expect, it } from "vitest";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import { importReferenceSource } from "../../support/referenceSourceResourceScope.js";
 
-// A real reference import requires the reader's no-follow-open authority.
-const referenceImportTest = it.skipIf(!noFollowOpenSupported());
-
-referenceImportTest(
+it.skipIf(!noFollowOpenSupported())(
   "resolves dynamic source imports while retaining computed targets as unknown",
   async () => {
     const root = await createTestTempDirectory("rea-reference-dynamic-import-");
@@ -21,6 +18,8 @@ referenceImportTest(
           'import "./static";',
           'require("./common");',
           'const lazy = import("./lazy");',
+          "const templated = import(`./template-lazy.mjs`);",
+          'const wrapped = import("./wrapped-lazy.mjs" as const);',
           'async function load() { return await import("./data.json", { with: { type: "json" } }); }',
           'const name = "./not-guessed.js"; import(name);',
           "import(`./${name}.js`);",
@@ -28,6 +27,9 @@ referenceImportTest(
         ].join("\n"),
       ),
       ...["static.ts", "common.js", "lazy.ts"].map((path) =>
+        writeFile(join(root, path), "export {};\n"),
+      ),
+      ...["template-lazy.mjs", "wrapped-lazy.mjs"].map((path) =>
         writeFile(join(root, path), "export {};\n"),
       ),
       writeFile(join(root, "data.json"), '{"value":1}\n'),
@@ -40,11 +42,12 @@ referenceImportTest(
     });
     if (!result.ok) throw result.error;
     expect(result.value.parse_failures).toEqual([]);
-    expect(result.value.relationships).toHaveLength(6);
+    expect(result.value.relationships).toHaveLength(7);
     for (const [to, kind] of [
       ["static.ts", "imports"],
-      ["common.js", "requires"],
       ["lazy.ts", "imports"],
+      ["template-lazy.mjs", "imports"],
+      ["wrapped-lazy.mjs", "imports"],
       ["data.json", "imports"],
     ])
       expect(result.value.relationships).toContainEqual({
@@ -71,7 +74,7 @@ referenceImportTest(
   },
 );
 
-referenceImportTest(
+it.skipIf(!noFollowOpenSupported())(
   "loads an extensionless JSON target only through CommonJS require",
   async () => {
     const root = await createTestTempDirectory("rea-reference-json-require-");

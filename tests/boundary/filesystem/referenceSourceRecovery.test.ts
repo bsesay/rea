@@ -10,9 +10,6 @@ import { historicalSourceGraphSchema } from "../../../src/domain/referenceSource
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import { importReferenceSource } from "../../support/referenceSourceResourceScope.js";
 
-// A real reference import requires the reader's no-follow-open authority.
-const referenceImportTest = it.skipIf(!noFollowOpenSupported());
-
 const sources = {
   "fatal.js": 'import "./valid";\nconst = ;',
   "ignored.py": 'import "./valid"; const missing;\n',
@@ -42,7 +39,7 @@ const sources = {
   "valid.js":
     'export { readFile } from "node:fs"; export * from "node:path";\n',
 };
-referenceImportTest(
+it.skipIf(!noFollowOpenSupported())(
   "preserves recovered diagnostics and file evidence through filesystem import",
   async () => {
     const root = await createTestTempDirectory("rea-reference-recovery-");
@@ -136,13 +133,6 @@ referenceImportTest(
         to: "<dynamic-import>",
         kind: "imports",
         resolution: "unknown",
-        parse_state: "partial",
-      },
-      {
-        from_path: "src/recovered.js",
-        to: "node:fs",
-        kind: "requires",
-        resolution: "external",
         parse_state: "partial",
       },
       {

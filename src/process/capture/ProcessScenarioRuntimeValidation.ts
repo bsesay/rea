@@ -1,6 +1,13 @@
 import { constants as fsConstants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
-import { delimiter, isAbsolute, join, resolve, sep } from "node:path";
+import { isAbsolute, sep } from "node:path";
+
+import { absoluteCallerPath } from "../../filesystem/callerPath.js";
+import { HOST_PLATFORM } from "../../platform/HostPlatform.js";
+import {
+  posixPathCandidates,
+  windowsPathCandidates,
+} from "../executableSearch.js";
 
 import type { ProcessScenario } from "../../domain/process/processScenario.js";
 import {
@@ -14,9 +21,11 @@ import { processCaptureCancelled } from "./ProcessCaptureError.js";
 export const resolveProcessScenarioRuntimePaths = async (
   scenario: ProcessScenario,
   environment: Readonly<Record<string, string | undefined>> = process.env,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform,
 ): Promise<ProcessScenario> => {
-  const selectedWorkingDirectory = resolve(scenario.working_directory);
+  const selectedWorkingDirectory = absoluteCallerPath(
+    scenario.working_directory,
+  );
   let workingDirectory: string;
   try {
     workingDirectory = await realpath(selectedWorkingDirectory);
@@ -38,7 +47,7 @@ export const resolveProcessScenarioRuntimePaths = async (
       hostAccessDenial(selectedWorkingDirectory, cause) ??
       invalidScenarioPath(
         "working_directory",
-        `working directory could not be inspected: ${workingDirectory}${osFailure(cause)}`,
+        `working directory could not be inspected: ${selectedWorkingDirectory}${osFailure(cause)}`,
         cause,
       )
     );
@@ -46,17 +55,18 @@ export const resolveProcessScenarioRuntimePaths = async (
   if (!workingDirectoryStat.isDirectory())
     throw invalidScenarioPath(
       "working_directory",
-      `working directory is not a directory: ${workingDirectory}`,
+      `working directory is not a directory: ${selectedWorkingDirectory}`,
     );
   const executable = await resolveExecutable(
     scenario.executable,
     workingDirectory,
-    snapshotEnvironment(scenario.environment, platform).PATH ??
-      snapshotEnvironment(environment, platform).PATH ??
-      "",
+    {
+      ...snapshotEnvironment(environment, platform),
+      ...snapshotEnvironment(scenario.environment, platform),
+    },
   );
   const observationPaths = scenario.filesystem_observation_paths.map((path) =>
-    resolve(workingDirectory, path),
+    absoluteCallerPath(path, { cwd: workingDirectory }),
   );
   return {
     ...scenario,
@@ -72,27 +82,44 @@ export const resolveProcessScenarioRuntimePaths = async (
  * continues past denied directories, and an existing file without execute
  * permission remains an invalid selection.
  */
-export const resolveExecutable = async (
+const resolveExecutable = async (
   command: string,
   workingDirectory: string,
-  searchPath: string,
+  environment: Readonly<NodeJS.ProcessEnv>,
 ): Promise<string> => {
-  const directories = searchPath
-    .split(delimiter)
-    .map((directory) =>
-      directory === ""
-        ? workingDirectory
-        : resolve(workingDirectory, directory),
-    );
+  // Match Node's Unix default search path when PATH is absent. An empty
+  // PATH is different: its empty component selects the working directory.
   const explicit =
     isAbsolute(command) ||
     command.includes("/") ||
     (sep === "\\" && command.includes("\\"));
-  const candidates = explicit
-    ? [resolve(workingDirectory, command)]
-    : directories.map((directory) => join(directory, command));
+  let candidates: Iterable<{ readonly path: string }>;
+  if (explicit) {
+    candidates = [
+      { path: absoluteCallerPath(command, { cwd: workingDirectory }) },
+    ];
+  } else if (HOST_PLATFORM.platform === "win32") {
+    const found = windowsPathCandidates(command, environment, {
+      cwd: workingDirectory,
+    });
+    if (!found.ok)
+      throw invalidScenarioPath(
+        "executable",
+        `Invalid PATHEXT entry: ${found.error.extension}`,
+      );
+    candidates = found.value;
+  } else {
+    candidates = posixPathCandidates(
+      command,
+      environment.PATH ?? "/usr/bin:/bin",
+      {
+        relativeEntries: "resolve",
+        workingDirectory,
+      },
+    );
+  }
   const failures: string[] = [];
-  for (const candidate of candidates) {
+  for (const { path: candidate } of candidates) {
     let metadata;
     try {
       metadata = await stat(candidate);

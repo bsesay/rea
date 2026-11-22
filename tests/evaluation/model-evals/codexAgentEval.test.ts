@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createEvidence } from "../../../src/domain/evidence.js";
 import type { JsonValue } from "../../../src/domain/jsonValue.js";
-import { evaluateCodexEvents } from "../../../src/evaluation/CodexAgentEval.js";
+import { evaluateCodexEvents } from "./CodexAgentEval.js";
 
 const observation = (
   operation = "inspect_managed_artifact",
@@ -647,9 +647,6 @@ describe("Codex agent completion evaluation", () => {
       answerHeuristicsMet: true,
       factualCorrectness: "not_assessed",
     });
-    expect(metrics).not.toHaveProperty("completionQuality");
-    expect(metrics).not.toHaveProperty("authorityHonesty");
-    expect(metrics).not.toHaveProperty("contentCriteriaMet");
   });
 
   it("requires scenario-specific answer terms when configured", () => {

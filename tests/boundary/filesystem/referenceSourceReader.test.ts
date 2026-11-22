@@ -1,5 +1,6 @@
 import { noFollowOpenSupported } from "../../../src/reference/ReferenceSourceReaderValidate.js";
 import { symbolicLinksAvailable } from "../../fixtures/symbolicLinks.js";
+import { createHash } from "node:crypto";
 import { lstat, mkdir, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,16 +10,71 @@ import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
 import { readStableSymlinkTarget } from "../../../src/reference/ReferenceSourceReaderEntries.js";
 import { readReferenceSource } from "../../support/referenceSourceResourceScope.js";
+import { ok } from "../../../src/domain/result.js";
 
-// A real reference import requires the reader's no-follow-open authority.
-const importTest = it.skipIf(!noFollowOpenSupported());
+it.skipIf(!symbolicLinksAvailable).each(["rejected", "returned"] as const)(
+  "retains a symlink's physical failure when cancellation accompanies its %s outcome",
+  async (outcome) => {
+    const root = await createTestTempDirectory("rea-reference-link-failure-");
+    const link = join(root, "alias");
+    await symlink("target", link);
+    const expected = await lstat(link, { bigint: true });
+    const controller = new AbortController();
+    const physical = Object.assign(new Error("authored link EIO"), {
+      code: "EIO",
+    });
+    const result = await readStableSymlinkTarget(
+      link,
+      "alias",
+      expected,
+      controller.signal,
+      async () => {
+        controller.abort("during link failure");
+        if (outcome === "rejected") throw physical;
+        return {
+          status: "failed",
+          kind: "symlink",
+          path: "alias",
+          code: "io",
+          message: "authored link EIO",
+        };
+      },
+    );
+    expect(result).toMatchObject({
+      status: "failed",
+      kind: "symlink",
+      path: "alias",
+      code: "io",
+    });
+  },
+);
 
-const symbolicLinkTest = it.skipIf(
-  !symbolicLinksAvailable || !noFollowOpenSupported(),
+it.skipIf(!noFollowOpenSupported())(
+  "retains the caller reason and observed entries when traversal is cancelled",
+  async () => {
+    const root = await createTestTempDirectory("rea-reference-cancel-");
+    await writeFile(join(root, "observed.js"), "observed");
+    await mkdir(join(root, "nested"));
+    const controller = new AbortController();
+    const reason = { requested: "stop traversal" };
+    const result = await readReferenceSource(root, {
+      signal: controller.signal,
+      beforeDirectory: async (path) => {
+        if (path === "nested") controller.abort(reason);
+        return ok(undefined);
+      },
+    });
+    if (result.ok) throw new Error("Expected cancellation");
+    expect(result.error.code).toBe("cancelled");
+    expect(result.error.cause).toBe(reason);
+    expect(result.error.partial?.entries).toContainEqual(
+      expect.objectContaining({ path: "observed.js", status: "read" }),
+    );
+  },
 );
 
 describe("readReferenceSource entries", () => {
-  importTest(
+  it.skipIf(!noFollowOpenSupported())(
     "returns explicit entries in canonical code-point path order",
     async () => {
       const root = await createTestTempDirectory("rea-reference-");
@@ -54,7 +110,7 @@ describe("readReferenceSource entries", () => {
     },
   );
 
-  symbolicLinkTest(
+  it.skipIf(!symbolicLinksAvailable || !noFollowOpenSupported())(
     "reports physical external symlink targets without following them",
     async () => {
       const root = await createTestTempDirectory("rea-reference-");
@@ -105,7 +161,7 @@ describe("readReferenceSource entries", () => {
     },
   );
 
-  symbolicLinkTest(
+  it.skipIf(!symbolicLinksAvailable)(
     "marks a symlink changed when its path is replaced during target observation",
     async () => {
       const root = await createTestTempDirectory("rea-reference-symlink-race-");
@@ -143,12 +199,13 @@ describe("readReferenceSource entries", () => {
 });
 
 describe("readReferenceSource capacity", () => {
-  importTest(
-    "reads a source file larger than the former 16 MiB ceiling",
+  it.skipIf(!noFollowOpenSupported())(
+    "reads a source file above 16 MiB",
     async () => {
       const root = await createTestTempDirectory("rea-reference-large-");
       const size = 16 * 1024 * 1024 + 1;
-      await writeFile(join(root, "large.bin"), Buffer.alloc(size, 0x61));
+      const bytes = Buffer.alloc(size, 0x61);
+      await writeFile(join(root, "large.bin"), bytes);
 
       const result = await readReferenceSource(root);
 
@@ -162,11 +219,20 @@ describe("readReferenceSource capacity", () => {
           size,
         }),
       );
+      const entry = result.value.entries.find(
+        (entry) => entry.path === "large.bin",
+      );
+      if (entry?.status !== "read" || entry.kind !== "file")
+        throw new Error("Expected captured file bytes");
+      expect(entry.bytes.byteLength).toBe(size);
+      expect(createHash("sha256").update(entry.bytes).digest("hex")).toBe(
+        createHash("sha256").update(bytes).digest("hex"),
+      );
     },
   );
 
-  importTest(
-    "traverses source directories deeper than the former depth ceiling",
+  it.skipIf(!noFollowOpenSupported())(
+    "traverses a source directory 40 levels deep",
     async () => {
       const root = await createTestTempDirectory("rea-reference-deep-");
       const segments = Array.from({ length: 40 }, (_, index) => `d${index}`);
@@ -187,7 +253,7 @@ describe("readReferenceSource capacity", () => {
 });
 
 describe("readReferenceSource failures and exclusions", () => {
-  importTest(
+  it.skipIf(!noFollowOpenSupported())(
     "applies exclusions to normalized paths after no-follow type inspection",
     async () => {
       const root = await createTestTempDirectory("rea-reference-");
@@ -215,31 +281,34 @@ describe("readReferenceSource failures and exclusions", () => {
     },
   );
 
-  importTest("sanitizes exclusion callback failures", async () => {
-    const root = await createTestTempDirectory("rea-reference-");
-    await writeFile(join(root, "file"), "value");
-    const result = await readReferenceSource(root, {
-      shouldExclude: () => {
-        throw new Error("private callback detail");
-      },
-    });
-
-    expect(result).toMatchObject({
-      ok: false,
-      error: {
-        tag: "reference-source-reader",
-        code: "io",
-        message: "Reference source exclusion check failed",
-        partial: {
-          root,
-          entries: [],
-          bytesRead: 0,
+  it.skipIf(!noFollowOpenSupported())(
+    "sanitizes exclusion callback failures",
+    async () => {
+      const root = await createTestTempDirectory("rea-reference-");
+      await writeFile(join(root, "file"), "value");
+      const result = await readReferenceSource(root, {
+        shouldExclude: () => {
+          throw new Error("private callback detail");
         },
-      },
-    });
-  });
+      });
 
-  importTest(
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          tag: "reference-source-reader",
+          code: "io",
+          message: "Reference source exclusion check failed",
+          partial: {
+            root,
+            entries: [],
+            bytesRead: 0,
+          },
+        },
+      });
+    },
+  );
+
+  it.skipIf(!noFollowOpenSupported())(
     "keeps selected-root paths in actionable filesystem errors",
     async () => {
       const missing = join(tmpdir(), "rea-secret-root-that-does-not-exist");
@@ -251,7 +320,7 @@ describe("readReferenceSource failures and exclusions", () => {
     },
   );
 
-  importTest(
+  it.skipIf(!noFollowOpenSupported())(
     "returns typed failures for cancellation and invalid roots",
     async () => {
       const controller = new AbortController();
@@ -265,6 +334,7 @@ describe("readReferenceSource failures and exclusions", () => {
           tag: "reference-source-reader",
           code: "cancelled",
           message: "Reference source traversal cancelled",
+          cause: controller.signal.reason,
         },
       });
 

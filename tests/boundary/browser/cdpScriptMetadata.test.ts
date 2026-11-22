@@ -8,12 +8,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createJavaScriptRuntimeObservationEvidence } from "../../../src/application/javascript/JavaScriptRuntimeObservationEvidence.js";
 import { CdpBrowserProvider } from "../../../src/browser/CdpBrowserProvider.js";
 import { CdpElectronProvider } from "../../../src/browser/CdpElectronProvider.js";
-import { publishWebScripts } from "../../../src/browser/assets/PublishWebScripts.js";
-import { ArtifactResourceScope } from "../../../src/artifacts/ArtifactResourceScope.js";
-import { selectScriptCapture } from "../../../src/browser/assets/ScriptCaptureAdapters.js";
+import { publishWebScripts } from "../../../src/application/PublishWebScripts.js";
+import { ArtifactResourceScope } from "../../../src/resources/ArtifactResourceScope.js";
+import { selectScriptCapture } from "../../../src/domain/webScriptCaptureAdapters.js";
 import { inspectWebPageInputSchema } from "../../../src/domain/browserObservation.js";
 import { inspectElectronPageInputSchema } from "../../../src/domain/javascript/electronObservation.js";
-import { parseRuntimeCaptures } from "../../../src/domain/javascript/javascriptRuntimeReconciliationCaptureParsing.js";
+import { parseRuntimeCapture } from "../../../src/domain/javascript/javascriptRuntimeReconciliationCaptureParsing.js";
 import { projectRuntimeCaptures } from "../../../src/domain/javascript/javascriptRuntimeReconciliationRuntime.js";
 import { V8InspectorProvider } from "../../../src/inspector/V8InspectorProvider.js";
 import { startFakeCdpBrowser } from "../../fixtures/fakeCdpBrowser.js";
@@ -186,9 +186,9 @@ describe("Inspector script metadata", () => {
         result.value,
         provider.identity(),
       );
-      const projected = projectRuntimeCaptures(
-        parseRuntimeCaptures([evidence]),
-      );
+      const projected = projectRuntimeCaptures([
+        parseRuntimeCapture(evidence, ["runtime_observations", 0]),
+      ]);
       const scriptNode = projected.nodes.find(
         ({ kind }) => kind === "runtime-script-instance",
       );
@@ -215,23 +215,24 @@ describe("Inspector script exclusions", () => {
     const provider = new V8InspectorProvider();
     const result = await provider.observe(input);
     if (!result.ok) throw result.error;
-    const [parsed] = parseRuntimeCaptures([
+    const parsed = parseRuntimeCapture(
       createJavaScriptRuntimeObservationEvidence(
         "observe_javascript_runtime",
         input,
         result.value,
         provider.identity(),
       ),
-    ]);
+      ["runtime_observations", 0],
+    );
     return {
       producer: result.value.scripts.excluded,
       parseFailed: result.value.scripts.parse_failed_total,
       completeness: parsed?.inspection.completeness,
     };
   };
-  const failedToParse = {
+  const invalidFailedToParse = {
     method: "Debugger.scriptFailedToParse",
-    params: { scriptId: "failed-script", url: "", executionContextId: 1 },
+    params: { scriptId: 42, url: "", executionContextId: 1 },
   };
   const missingUrl = {
     method: "Debugger.scriptParsed",
@@ -240,20 +241,24 @@ describe("Inspector script exclusions", () => {
 
   it("keeps invalid protocol scripts out of policy filtering", async () => {
     const { producer, completeness, parseFailed } = await reconcileV8Scripts([
-      failedToParse,
+      {
+        method: "Debugger.scriptFailedToParse",
+        params: { scriptId: "parse-failure", url: "", executionContextId: 1 },
+      },
+      invalidFailedToParse,
       missingUrl,
     ]);
     expect(parseFailed).toBe(1);
     expect(producer).toEqual({
       unsupported_location: 0,
-      invalid_protocol_value: 1,
+      invalid_protocol_value: 2,
     });
     expect(completeness).toMatchObject({
       status: "attach_limited",
       conditions: ["attach_limited"],
       policy_filtered_sections: [],
       excluded: [
-        { section: "scripts", reason: "invalid_protocol_value", count: 1 },
+        { section: "scripts", reason: "invalid_protocol_value", count: 2 },
       ],
     });
     expect(completeness?.unavailable_sections).toContain("scripts");
@@ -261,7 +266,7 @@ describe("Inspector script exclusions", () => {
 
   it("reports unsupported and invalid script exclusions separately", async () => {
     const { producer, completeness, parseFailed } = await reconcileV8Scripts([
-      failedToParse,
+      invalidFailedToParse,
       {
         method: "Debugger.scriptParsed",
         params: {
@@ -271,19 +276,20 @@ describe("Inspector script exclusions", () => {
         },
       },
     ]);
-    expect(parseFailed).toBe(1);
+    expect(parseFailed).toBe(0);
     expect(producer).toEqual({
       unsupported_location: 1,
-      invalid_protocol_value: 0,
+      invalid_protocol_value: 1,
     });
     expect(completeness).toMatchObject({
       status: "policy_filtered",
       conditions: ["attach_limited", "policy_filtered"],
       policy_filtered_sections: ["scripts"],
       excluded: [
+        { section: "scripts", reason: "invalid_protocol_value", count: 1 },
         { section: "scripts", reason: "out_of_target_scope", count: 1 },
       ],
     });
-    expect(completeness?.unavailable_sections).not.toContain("scripts");
+    expect(completeness?.unavailable_sections).toContain("scripts");
   });
 });

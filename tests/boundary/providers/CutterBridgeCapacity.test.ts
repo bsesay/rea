@@ -7,7 +7,7 @@ import { expect, it, onTestFinished } from "vitest";
 
 import { CutterBridgeClient } from "../../../src/cutter/CutterBridgeClient.js";
 import { CutterBridgeService } from "../../../src/cutter/CutterBridgeService.js";
-import { cutterDiscoverySchema } from "../../../src/contracts/cutterToolContracts.js";
+import { cutterDiscoverySchema } from "../../../src/domain/cutterDiscovery.js";
 import { cutterPrivateTemp } from "../../fixtures/cutterPrivateDirectory.js";
 
 const descriptor = async (directory: string, port: number): Promise<string> => {
