@@ -1,6 +1,5 @@
-import { fileIdentity } from "../../fixtures/evidenceSubject.js";
-import { projectCliAnalysisResult } from "../../../src/cli/projectCliAnalysisResult.js";
 import { symbolicLinksAvailable } from "../../fixtures/symbolicLinks.js";
+import { projectCliAnalysisResult } from "../../../src/cli/projectCliAnalysisResult.js";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -21,13 +20,11 @@ import {
   requireSuccessfulProjection,
 } from "../../support/applicationSessionFixture.js";
 
-import { projectAppleApplicationEvidence } from "../../../src/application/apple/AppleApplicationService.js";
+import { projectAppleApplicationEvidence } from "../../../src/application/InventoryProjectionEvidence.js";
 import { createDirectAnalysis } from "../../../src/composition/directAnalysis.js";
 import { thinMach } from "../../../src/domain/binaryTarget.fixture.js";
 import { appleApplicationProjectionResultSchema } from "../../../src/domain/apple/appleApplication.js";
 import { parseEvidence } from "../../../src/domain/evidence.js";
-
-const symbolicLinkTest = it.skipIf(!symbolicLinksAvailable);
 
 const { runProviderAnalysis } = createDirectAnalysis({});
 
@@ -384,7 +381,7 @@ describe("macOS application projection", () => {
     });
   });
 
-  symbolicLinkTest(
+  it.skipIf(!symbolicLinksAvailable)(
     "projects a macOS .app directory inventory with nested bundle roles",
     async () => {
       const root = await createTestTempDirectory("rea-apple-macos-");
@@ -427,9 +424,16 @@ describe("macOS application projection", () => {
       const projection = appleApplicationProjectionResultSchema.parse(
         requireSuccessfulProjection(result).normalized_result,
       );
-      expect(
-        fileIdentity(requireSuccessfulProjection(result).subject).format,
-      ).toBe("directory");
+      // The selected .app directory is named by its complete tree digest.
+      expect(requireSuccessfulProjection(result).subject.identity).toEqual({
+        kind: "directory",
+        algorithm: "rea-directory-tree",
+        version: 1,
+        sha256:
+          inventory.subject.identity.kind === "directory"
+            ? inventory.subject.identity.sha256
+            : "unexpected",
+      });
       expect(projection).toMatchObject({
         root_format: "directory",
         platforms: ["macos"],

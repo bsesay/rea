@@ -1,21 +1,18 @@
-import { constants as fsConstants } from "node:fs";
-import { access, realpath, stat } from "node:fs/promises";
-import { isAbsolute, sep } from "node:path";
+import { realpath, stat } from "node:fs/promises";
 
 import { absoluteCallerPath } from "../../filesystem/callerPath.js";
-import { HOST_PLATFORM } from "../../platform/HostPlatform.js";
-import {
-  posixPathCandidates,
-  windowsPathCandidates,
-} from "../executableSearch.js";
 
 import type { ProcessScenario } from "../../domain/process/processScenario.js";
 import {
   AnalysisAccessDeniedError,
   AnalysisInputError,
 } from "../../domain/analysisErrorCore.js";
+import { HOST_PLATFORM } from "../../platform/HostPlatform.js";
+import { findWindowsExecutable } from "../WindowsExecutable.js";
+import { lookupExecutable } from "../ExecutableLookup.js";
 import { snapshotEnvironment } from "../snapshotEnvironment.js";
 import { processCaptureCancelled } from "./ProcessCaptureError.js";
+import { reportedSystemCode } from "../../kernel/reportedSystemCode.js";
 
 /** Resolve caller-selected executable and observation paths for this execution. */
 export const resolveProcessScenarioRuntimePaths = async (
@@ -64,6 +61,7 @@ export const resolveProcessScenarioRuntimePaths = async (
       ...snapshotEnvironment(environment, platform),
       ...snapshotEnvironment(scenario.environment, platform),
     },
+    platform,
   );
   const observationPaths = scenario.filesystem_observation_paths.map((path) =>
     absoluteCallerPath(path, { cwd: workingDirectory }),
@@ -80,69 +78,67 @@ export const resolveProcessScenarioRuntimePaths = async (
  * Resolve a selected executable through the caller's effective PATH. A denied
  * lookup of an explicitly selected path is a host access failure; PATH search
  * continues past denied directories, and an existing file without execute
- * permission remains an invalid selection.
+ * permission remains an invalid selection. The harness verifies the file it
+ * launches, so capture cannot defer to the host's search: where the lookup
+ * stops because a native search can stop there, the scenario is rejected.
  */
 const resolveExecutable = async (
   command: string,
   workingDirectory: string,
   environment: Readonly<NodeJS.ProcessEnv>,
+  platform: NodeJS.Platform,
 ): Promise<string> => {
-  // Match Node's Unix default search path when PATH is absent. An empty
-  // PATH is different: its empty component selects the working directory.
-  const explicit =
-    isAbsolute(command) ||
-    command.includes("/") ||
-    (sep === "\\" && command.includes("\\"));
-  let candidates: Iterable<{ readonly path: string }>;
-  if (explicit) {
-    candidates = [
-      { path: absoluteCallerPath(command, { cwd: workingDirectory }) },
-    ];
-  } else if (HOST_PLATFORM.platform === "win32") {
-    const found = windowsPathCandidates(command, environment, {
+  if (HOST_PLATFORM.platform === "win32" && !/[\\/:]/u.test(command)) {
+    const selected = await findWindowsExecutable(command, environment, {
       cwd: workingDirectory,
+      signal: new AbortController().signal,
     });
-    if (!found.ok)
-      throw invalidScenarioPath(
-        "executable",
-        `Invalid PATHEXT entry: ${found.error.extension}`,
+    if (selected.ok) return selected.value;
+    const failure = selected.error;
+    if (failure.kind === "inspection")
+      throw (
+        hostAccessDenial(failure.path, failure.cause) ??
+        invalidScenarioPath(
+          "executable",
+          `Could not inspect ${failure.path}`,
+          failure.cause,
+        )
       );
-    candidates = found.value;
-  } else {
-    candidates = posixPathCandidates(
-      command,
-      environment.PATH ?? "/usr/bin:/bin",
-      {
-        relativeEntries: "resolve",
-        workingDirectory,
-      },
+    throw invalidScenarioPath(
+      "executable",
+      `executable could not be resolved: ${command} (${failure.kind})`,
     );
   }
-  const failures: string[] = [];
-  for (const { path: candidate } of candidates) {
-    let metadata;
-    try {
-      metadata = await stat(candidate);
-    } catch (cause: unknown) {
-      const denial = explicit ? hostAccessDenial(candidate, cause) : undefined;
-      if (denial !== undefined) throw denial;
-      failures.push(`${candidate}${osFailure(cause)}`);
-      continue;
-    }
-    if (!metadata.isFile()) {
-      failures.push(`${candidate} (not a regular file)`);
-      continue;
-    }
-    try {
-      await access(candidate, fsConstants.X_OK);
-      return candidate;
-    } catch (cause: unknown) {
-      failures.push(`${candidate}${osFailure(cause)}`);
-    }
-  }
+  const lookup = await lookupExecutable(
+    command,
+    () => workingDirectory,
+    environment.PATH,
+    { platform },
+  );
+  if (lookup.status === "found") return lookup.path;
+  if (lookup.status === "denied")
+    throw new AnalysisAccessDeniedError(
+      "capture_process_scenario",
+      lookup.path,
+      lookup.code,
+      { cause: lookup.cause },
+    );
+  // The scenario's working directory is already resolved, so it is readable.
+  if (lookup.status === "no-working-directory")
+    throw invalidScenarioPath(
+      "working_directory",
+      `working directory could not be read: ${workingDirectory}`,
+      lookup.cause,
+    );
+  // An unbounded lookup cannot be interrupted.
+  if (lookup.status === "interrupted")
+    throw invalidScenarioPath(
+      "executable",
+      `executable lookup was interrupted: ${command}`,
+    );
   throw invalidScenarioPath(
     "executable",
-    `executable could not be resolved: ${command}; checked ${failures.join("; ")}`,
+    `executable could not be resolved: ${command}; checked ${lookup.checked.join("; ")}`,
   );
 };
 
@@ -162,7 +158,7 @@ const hostAccessDenial = (
   selected: string,
   cause: unknown,
 ): AnalysisAccessDeniedError | undefined => {
-  const code = osErrorCode(cause);
+  const code = reportedSystemCode(cause);
   return code === "EACCES" || code === "EPERM"
     ? new AnalysisAccessDeniedError(
         "capture_process_scenario",
@@ -175,16 +171,8 @@ const hostAccessDenial = (
     : undefined;
 };
 
-const osErrorCode = (cause: unknown): string | undefined =>
-  typeof cause === "object" &&
-  cause !== null &&
-  "code" in cause &&
-  typeof cause.code === "string"
-    ? cause.code
-    : undefined;
-
 const osFailure = (cause: unknown): string => {
-  const code = osErrorCode(cause);
+  const code = reportedSystemCode(cause);
   return code === undefined ? "" : ` (${code})`;
 };
 

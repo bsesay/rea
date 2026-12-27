@@ -43,7 +43,7 @@ it.skipIf(!symbolicLinksAvailable)(
         }
       }).rejects.toMatchObject({
         name: "ArtifactReaderFailure",
-        reason: "format",
+        reason: "path",
       });
     } finally {
       await linkedReader.close();

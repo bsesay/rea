@@ -9,7 +9,7 @@ import { parseConfig } from "../../../src/config/parseConfig.js";
 import type { BinaryTarget } from "../../../src/domain/binaryTargetTypes.js";
 import {
   ghidraProfileInstallationHost,
-  ghidraProfileFixturePath,
+  simulatedInstallDirectory,
 } from "../../../src/ghidra/GhidraInstallation.fixture.js";
 import { GhidraProvider } from "../../../src/ghidra/GhidraProvider.js";
 import { silentLogger } from "../../../src/logger.js";
@@ -63,9 +63,12 @@ afterEach(() => {
 });
 
 const fixture = async () => {
-  const root = await createTestTempDirectory("rea-ghidra-catalog-close-");
+  const root = await simulatedInstallDirectory("rea-ghidra-catalog-close-");
   const languages = join(root, "Ghidra/Processors/x86/data/languages");
-  const path = join(root, "fixture.exe");
+  const path = join(
+    await createTestTempDirectory("rea-ghidra-catalog-target-"),
+    "fixture.exe",
+  );
   await mkdir(languages, { recursive: true });
   await writeFile(
     join(languages, "x86.ldefs"),
@@ -73,7 +76,7 @@ const fixture = async () => {
   );
   await writeFile(path, nativeAotPeFixture());
   const config = parseConfig({
-    GHIDRA_INSTALL_DIR: ghidraProfileFixturePath(root),
+    GHIDRA_INSTALL_DIR: root,
     REA_GHIDRA_LANGUAGE_ID: "x86:LE:64:default",
   });
   if (!config.ok) throw config.error;
@@ -103,10 +106,7 @@ const fixture = async () => {
     managed: false,
   };
   return {
-    definition: join(
-      ghidraProfileFixturePath(root),
-      "Ghidra/Processors/x86/data/languages/x86.ldefs",
-    ),
+    definition: join(languages, "x86.ldefs"),
     path,
     provider,
     registry,
@@ -137,8 +137,7 @@ it("retries the retained catalog close on later MCP admission and reopens the sa
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    const opened = await call("open_binary");
-    expect(opened.isError, JSON.stringify(opened)).not.toBe(true);
+    expect((await call("open_binary")).isError).not.toBe(true);
     expect((await call("close_binary")).isError).not.toBe(true);
 
     fault.enabled = true;
@@ -193,9 +192,7 @@ it.each(["released", "still failing"] as const)(
     fault.deny = true;
     const first = await registry.select(target, "ghidra");
     if (first.ok) throw new Error("Expected incomplete catalog cleanup");
-    expect(first.error.cleanupIncomplete, JSON.stringify(first.error)).toBe(
-      true,
-    );
+    expect(first.error.cleanupIncomplete).toBe(true);
     expect(first.error.cleanupResources).toEqual([definition]);
 
     const catalogCleanup = phaseGate();

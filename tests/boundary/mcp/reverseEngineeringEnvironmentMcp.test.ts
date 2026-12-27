@@ -1,6 +1,5 @@
 import { writeWindowsConsoleFixture } from "../../fixtures/windowsConsoleFixture.js";
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Client } from "@modelcontextprotocol/client";
@@ -12,6 +11,9 @@ import { rizinCommandLimitations } from "../../../src/rizin/RizinCommand.js";
 import { parseMcpToolError } from "../../fixtures/mcpToolError.js";
 import { createProviderEnvironmentMcpHarness } from "../../support/reverseDebuggerMcpTestHelpers.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
+
+const providerName = (name: string) =>
+  process.platform === "win32" ? `${name}.exe` : name;
 
 const writeProvider = async (path: string, output: string): Promise<void> => {
   if (process.platform === "win32")
@@ -54,7 +56,7 @@ const executeRizinCommand = async (
 
 it("uses the captured server environment to resolve reverse-engineering providers", async () => {
   const directory = await createTestTempDirectory("rea-provider-environment-");
-  const provider = join(directory, "selected-rizin");
+  const provider = join(directory, providerName("selected-rizin"));
   const artifact = join(directory, "fixture.bin");
   await writeFile(artifact, "fixture");
   await writeProvider(provider, "captured-environment-provider");
@@ -66,14 +68,14 @@ it("uses the captured server environment to resolve reverse-engineering provider
   });
   const response = await executeRizinCommand(client, artifact);
   expect(response.structuredContent).toMatchObject({
-    raw_result: { stdout: "captured-environment-provider" },
+    normalized_result: { stdout: "captured-environment-provider" },
   });
 });
 
 it("prefers an explicit provider environment over the captured server environment", async () => {
   const directory = await createTestTempDirectory("rea-provider-override-");
-  const configured = join(directory, "captured-rizin");
-  const override = join(directory, "override-rizin");
+  const configured = join(directory, providerName("captured-rizin"));
+  const override = join(directory, providerName("override-rizin"));
   const artifact = join(directory, "fixture.bin");
   await writeFile(artifact, "fixture");
   for (const [path, output] of [
@@ -91,7 +93,7 @@ it("prefers an explicit provider environment over the captured server environmen
 
   const response = await executeRizinCommand(client, artifact);
   expect(response.structuredContent).toMatchObject({
-    raw_result: { stdout: "explicit-override" },
+    normalized_result: { stdout: "explicit-override" },
   });
   expect(JSON.stringify(response.structuredContent)).not.toContain(
     '"captured"',
@@ -100,8 +102,8 @@ it("prefers an explicit provider environment over the captured server environmen
 
 it("snapshots an explicit provider environment when the server is created", async () => {
   const directory = await createTestTempDirectory("rea-provider-snapshot-");
-  const configured = join(directory, "captured-rizin");
-  const override = join(directory, "explicit-rizin");
+  const configured = join(directory, providerName("captured-rizin"));
+  const override = join(directory, providerName("explicit-rizin"));
   const artifact = join(directory, "fixture.bin");
   await writeFile(artifact, "fixture");
   for (const [path, output] of [
@@ -121,7 +123,7 @@ it("snapshots an explicit provider environment when the server is created", asyn
 
   const response = await executeRizinCommand(client, artifact);
   expect(response.structuredContent).toMatchObject({
-    raw_result: { stdout: "explicit-snapshot" },
+    normalized_result: { stdout: "explicit-snapshot" },
   });
   expect(JSON.stringify(response.structuredContent)).not.toContain(
     '"captured"',
@@ -130,14 +132,18 @@ it("snapshots an explicit provider environment when the server is created", asyn
 
 it("passes Rizin decoder and map inputs as flags before the artifact", async () => {
   const directory = await createTestTempDirectory("rea-rizin-load-mcp-");
-  const provider = join(directory, "argv-rizin");
+  const provider = join(directory, providerName("argv-rizin"));
   const artifact = join(directory, "flash.bin");
   await writeFile(artifact, "flash");
-  await writeFile(
-    provider,
-    `#!${process.execPath}\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)));\n`,
-  );
-  await chmod(provider, 0o755);
+  if (process.platform === "win32") {
+    await writeWindowsConsoleFixture(provider, { echoArguments: true });
+  } else {
+    await writeFile(
+      provider,
+      `#!${process.execPath}\nprocess.stdout.write(process.argv.slice(2).join("\\0"));\n`,
+    );
+    await chmod(provider, 0o755);
+  }
   const { client } = await connectProviderClient({
     directory,
     clientName: "reverse-rizin-load-inputs",
@@ -181,7 +187,7 @@ it("passes Rizin decoder and map inputs as flags before the artifact", async () 
     input.command,
     artifact,
   ];
-  expect(JSON.parse(evidence.normalized_result.stdout)).toEqual(argv);
+  expect(evidence.normalized_result.stdout.split("\0")).toEqual(argv);
   expect(evidence.parameters).toMatchObject({
     ...input,
     command_arguments: argv,
