@@ -8,7 +8,7 @@ import { cliTest } from "../../support/cli/cliFixture.js";
 import { writeFakeKuna } from "../providers/kuna/fakeKuna.js";
 
 describe("procedure alias search CLI", () => {
-  cliTest(
+  cliTest.skipIf(process.platform === "win32")(
     "finds and traces a procedure by an alias exact lookup accepts",
     async ({ cli }) => {
       const root = await createTestTempDirectory("rea-alias-search-cli-");

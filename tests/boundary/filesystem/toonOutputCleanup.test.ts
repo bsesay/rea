@@ -1,5 +1,5 @@
 import type { FileHandle } from "node:fs/promises";
-import { open, readdir, rm } from "node:fs/promises";
+import { open, readdir } from "node:fs/promises";
 import { Writable } from "node:stream";
 import { join } from "node:path";
 
@@ -72,21 +72,24 @@ const withStageFault = async (
       );
     return file;
   });
-  vi.mocked(rm).mockImplementation(async (path, options) => {
-    if (String(path).startsWith(root)) {
-      events.push("remove");
-      if (
-        fault === "close-then-remove" &&
-        !recovering &&
-        !denied &&
-        removalAttempts++ === 0
-      )
-        throw new Error("remove denied after close recovery");
-      if ((fault === "remove" || fault === "capacity-and-remove") && denied)
-        throw new Error("remove denied");
-    }
-    await native.rm(path, options);
-  });
+  const closeRoot = PrivateRuntimeRoot.prototype.close;
+  vi.spyOn(PrivateRuntimeRoot.prototype, "close").mockImplementation(
+    async function (this: PrivateRuntimeRoot) {
+      if (this.path.startsWith(root)) {
+        events.push("remove");
+        if (
+          fault === "close-then-remove" &&
+          !recovering &&
+          !denied &&
+          removalAttempts++ === 0
+        )
+          throw new Error("remove denied after close recovery");
+        if ((fault === "remove" || fault === "capacity-and-remove") && denied)
+          throw new Error("remove denied");
+      }
+      await closeRoot.call(this);
+    },
+  );
   try {
     await run({
       root,

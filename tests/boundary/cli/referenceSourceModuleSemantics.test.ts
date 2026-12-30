@@ -1,3 +1,4 @@
+import { noFollowOpenSupported } from "../../../src/reference/ReferenceSourceReaderValidate.js";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -52,7 +53,7 @@ const historicalModuleFixture = async () => {
   return { root, files };
 };
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "preserves historical module syntax, loader scope and URL request identity",
   async ({ cli }) => {
     const { root, files } = await historicalModuleFixture();
@@ -171,7 +172,7 @@ cliTest(
   },
 );
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "preserves case-sensitive compiler suffix languages in full graphs and summaries",
   async ({ cli }) => {
     const root = await createTestTempDirectory(

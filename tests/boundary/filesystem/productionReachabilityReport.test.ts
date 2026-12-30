@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../support/testWait.js";
 import { spawnSync } from "node:child_process";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -21,7 +22,7 @@ const invoke = (root: string) =>
   spawnSync(process.execPath, [script], {
     cwd: root,
     encoding: "utf8",
-    timeout: 15_000,
+    timeout: testWaitDeadline(),
   });
 
 it("reports test-only candidates without losing dynamic, worker or published roots", async () => {

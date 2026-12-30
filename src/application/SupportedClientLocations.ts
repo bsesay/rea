@@ -16,6 +16,7 @@ import {
 } from "../filesystem/callerPath.js";
 import {
   absoluteClientRoot,
+  clientHomePaths,
   clientPathDependence,
   absoluteXdgConfigHome,
   mcporterExpandHome,
@@ -83,7 +84,7 @@ export const piAgentDirectory = ({
   platform,
   env,
 }: ClientPathContext): string => {
-  const paths = platform === "win32" ? win32 : { join };
+  const paths = platform === "win32" ? win32 : posix;
   let directory = env.PI_CODING_AGENT_DIR;
   if (!directory) return paths.join(home, ".pi", "agent");
   if (
@@ -422,13 +423,13 @@ export const devinDirectory = ({
 }: ClientPathContext): string =>
   platform === "win32"
     ? join(windowsAppDataRoots(home, env).roaming, "devin")
-    : join(xdgConfigHomeOrDefault({ home, env }), "devin");
+    : join(xdgConfigHomeOrDefault({ home, env, platform }), "devin");
 
 /** The Cline extension's settings in one editor's global storage. */
 export const clineSettingsDirectory =
   (dataFolder: string) =>
   (context: ClientPathContext): string =>
-    join(
+    clientHomePaths(context.home, context.platform).join(
       vscodeUserDirectory(context, dataFolder),
       "globalStorage",
       "saoudrizwan.claude-dev",
@@ -488,6 +489,7 @@ export const zedLocation = ({
   platform,
   env,
 }: ClientPathContext): Result<ClientLocation, ClientPathFailure> => {
+  const { join } = clientHomePaths(home, platform);
   const at = (directory: string): ClientLocation => ({
     configPath: join(directory, "settings.json"),
     markerPath: directory,
@@ -552,11 +554,12 @@ export const mcporterLocation = ({
   platform,
   env,
 }: ClientPathContext): Result<ClientLocation, ClientPathFailure> => {
-  const pathApi = platform === "win32" ? win32 : posix;
+  const pathApi = clientHomePaths(home, platform);
+  const { join, dirname } = pathApi;
   const legacy = join(home, ".mcporter");
   const selected = env.MCPORTER_CONFIG?.trim();
   if (selected) {
-    const path = mcporterExpandHome(selected, home);
+    const path = mcporterExpandHome(selected, home, platform);
     // MCPorter applies path.resolve: `..` collapses lexically, not through
     // links. The selected file is also the evidence that MCPorter is in use.
     const absolute = absoluteClientRoot(

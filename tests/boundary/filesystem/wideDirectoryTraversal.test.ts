@@ -1,3 +1,4 @@
+import { LONG_RUNNING_DEADLINE_MS } from "../../support/testDeadlines.js";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -62,10 +63,10 @@ describe("directory traversal of a parent wider than call arguments allow", () =
           .map((name) => mkdir(join(root, name))),
       );
     }
-  });
+  }, LONG_RUNNING_DEADLINE_MS);
   afterAll(async () => {
     if (workspace !== undefined) await removeTestWorkspace(workspace.root);
-  });
+  }, LONG_RUNNING_DEADLINE_MS);
 
   it("schedules the artifact reader's children within the selected entry budget", async () => {
     const reason = new Error("Stop after visiting a scheduled child");

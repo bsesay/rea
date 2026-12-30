@@ -593,6 +593,9 @@ describe("production MCP doctor probe validation", () => {
       const snapshotPath = join(root, "reply.json");
       const environment = {
         PATH: process.env.PATH ?? "",
+        ...(process.platform === "win32" && process.env.SystemRoot !== undefined
+          ? { SystemRoot: process.env.SystemRoot }
+          : {}),
         ...(outputProfile === undefined
           ? {}
           : { REA_MCP_OUTPUT_SCHEMA_PROFILE: outputProfile }),
@@ -656,7 +659,9 @@ describe("production MCP doctor probe validation", () => {
           cwd: process.cwd(),
           environment,
         });
-        expect(result.healthy).toBe(mode === "valid");
+        expect(result.healthy, JSON.stringify(result.checks)).toBe(
+          mode === "valid",
+        );
         expect(result.inventory?.tools.observed).toBe(
           DEFAULT_CATALOG_IDENTITY.counts.mcp_tools +
             (mode === "inventory" ? 1 : 0),
@@ -858,7 +863,10 @@ describe("production MCP doctor child ownership", () => {
       // The SDK transport signaled only its direct child and reported success.
       expect(result.healthy).toBe(false);
       expect(result.checks.map(({ name }) => name)).toEqual(["transport"]);
-      expectDoctorDeadline(result.checks[0]?.detail, 60_000);
+      // Windows job cleanup can close the pipe as the launcher exits, before the deadline.
+      const detail = result.checks[0]?.detail;
+      if (process.platform !== "win32" || detail !== "Connection closed")
+        expectDoctorDeadline(detail, 60_000);
       await expect(waitForExit(pids.descendant)).resolves.toBeUndefined();
     },
   );

@@ -1,3 +1,4 @@
+import { noFollowOpenSupported } from "../../../src/reference/ReferenceSourceReaderValidate.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -7,7 +8,7 @@ import { historicalSourceGraphSchema } from "../../../src/domain/referenceSource
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import { cliTest } from "../../support/cli/cliFixture.js";
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "resolves a proven createRequire URL base and preserves unsupported alternatives",
   async ({ cli }) => {
     const root = await createTestTempDirectory("rea-reference-require-base-");
@@ -72,7 +73,7 @@ cliTest(
   },
 );
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "honors supported require.resolve search options and leaves alternate paths unknown",
   async ({ cli }) => {
     const root = await createTestTempDirectory(

@@ -36,7 +36,7 @@ it.each([false, true])(
       if (cancel) queueMicrotask(() => controller.abort("caller stopped"));
       await expect(operation).rejects.toMatchObject({
         reason: "integrity",
-        cause: { code: "ENOTDIR" },
+        cause: { code: process.platform === "win32" ? "ENOENT" : "ENOTDIR" },
       });
     } finally {
       await scope.close();

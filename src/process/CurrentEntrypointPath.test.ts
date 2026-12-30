@@ -1,3 +1,4 @@
+import { symbolicLinksAvailable } from "../../tests/fixtures/symbolicLinks.js";
 import { symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,13 +18,16 @@ const temporaryScript = async (): Promise<{
   return { path, url: pathToFileURL(path).href };
 };
 
-it("matches a symlinked argv path by its real location", async () => {
-  const { path, url } = await temporaryScript();
-  const directory = await createTestTempDirectory("rea-entrypoint-link-");
-  const link = join(directory, "link.js");
-  await symlink(path, link);
-  expect(isDirectEntrypoint(link, url)).toBe(true);
-});
+it.runIf(symbolicLinksAvailable)(
+  "matches a symlinked argv path by its real location",
+  async () => {
+    const { path, url } = await temporaryScript();
+    const directory = await createTestTempDirectory("rea-entrypoint-link-");
+    const link = join(directory, "link.js");
+    await symlink(path, link);
+    expect(isDirectEntrypoint(link, url)).toBe(true);
+  },
+);
 
 it("reports no direct run when no argv path was supplied", async () => {
   const { url } = await temporaryScript();

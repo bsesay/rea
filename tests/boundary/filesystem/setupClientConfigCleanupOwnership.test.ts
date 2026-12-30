@@ -49,6 +49,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
+const { platform } = HOST_PLATFORM;
 const openMock = vi.mocked(fsOpen);
 const lstatMock = vi.mocked(fsLstat);
 const realpathMock = vi.mocked(fsRealpath);
@@ -107,11 +108,11 @@ const holdReadHandle = (
   };
 };
 
-/** Linux setup host with its VS Code client configuration directory prepared. */
+/** Setup host with its VS Code client configuration directory prepared. */
 const preparedVsCodeSetupHost = async (prefix: string) => {
   const home = await createTestTempDirectory(prefix);
   const host = systemSetupHost(
-    { platform: "linux", homeDirectory: home } as DoctorHost,
+    { platform, homeDirectory: home } as DoctorHost,
     { HOME: home, XDG_CONFIG_HOME: join(home, "xdg") },
   );
   const client = (await host.supportedClients()).find(
@@ -153,7 +154,7 @@ it("retains invalid UTF-8 diagnostics and the uninstall read owner when close fa
     path,
     "held uninstall handle",
   );
-  const host = systemUninstallHost(home, undefined, { HOME: home }, "linux");
+  const host = systemUninstallHost(home, undefined, { HOME: home }, platform);
   try {
     expect(
       await host.removeClient({
@@ -195,7 +196,7 @@ it("stops uninstall and retains the backup read owner when its close fails", asy
     `${path}.rea.backup`,
     "held backup handle",
   );
-  const host = systemUninstallHost(home, undefined, { HOME: home }, "linux");
+  const host = systemUninstallHost(home, undefined, { HOME: home }, platform);
   try {
     expect(await host.removeClient(client)).toEqual({
       name: "cursor",
@@ -237,7 +238,7 @@ it("reports a completed uninstall edit while publication cleanup remains owned",
     stagingDirectory = directory;
     return true;
   }, "held configuration publication handle");
-  const host = systemUninstallHost(home, undefined, { HOME: home }, "linux");
+  const host = systemUninstallHost(home, undefined, { HOME: home }, platform);
   try {
     const result = await runUninstall(true, host);
     if (stagingDirectory === undefined)
@@ -275,7 +276,7 @@ it.each(["owned registration", "shadowed duplicate"] as const)(
     // also refuses the edit, so its refusal must preserve the ownership fact.
     const home = await createTestTempDirectory("rea-freebuff-ownership-close-");
     const setupHost = systemSetupHost(
-      { platform: "linux", homeDirectory: home } as DoctorHost,
+      { platform, homeDirectory: home } as DoctorHost,
       { HOME: home },
     );
     const client = (await setupHost.supportedClients()).find(
@@ -300,7 +301,7 @@ it.each(["owned registration", "shadowed duplicate"] as const)(
     await mkdir(dirname(marker), { recursive: true });
     await writeFile(marker, "managed data");
     const { release } = holdReadHandle(path, "held ownership read handle");
-    const host = systemUninstallHost(home, undefined, { HOME: home }, "linux");
+    const host = systemUninstallHost(home, undefined, { HOME: home }, platform);
     try {
       const result = await runUninstall(true, host);
       expect(result.status).toBe("failed");
@@ -332,7 +333,7 @@ it("stops removal when a completed reread leaves its handle unreleased", async (
   // incomplete cleanup is only reported later, by close().
   const home = await createTestTempDirectory("rea-freebuff-reread-leak-");
   const setupHost = systemSetupHost(
-    { platform: "linux", homeDirectory: home } as DoctorHost,
+    { platform, homeDirectory: home } as DoctorHost,
     { HOME: home },
   );
   const client = (await setupHost.supportedClients()).find(
@@ -352,7 +353,7 @@ it("stops removal when a completed reread leaves its handle unreleased", async (
     "held removal reread handle",
     false,
   );
-  const base = systemUninstallHost(home, undefined, { HOME: home }, "linux");
+  const base = systemUninstallHost(home, undefined, { HOME: home }, platform);
   const host = {
     ...base,
     inspectSkill: async () => {
@@ -410,7 +411,7 @@ it("keeps the shared registration fail-closed when ZCode's probe is unresolved",
     home,
     undefined,
     { HOME: home },
-    "linux",
+    platform,
   );
   try {
     const rows = (await unresolved.clients()).filter(
@@ -433,7 +434,7 @@ it("keeps the shared registration fail-closed when ZCode's probe is unresolved",
     await unresolved.close?.();
   }
   lstatMock.mockImplementation((...args) => actualFs.lstat(...args));
-  const absent = systemUninstallHost(home, undefined, { HOME: home }, "linux");
+  const absent = systemUninstallHost(home, undefined, { HOME: home }, platform);
   try {
     const rows = (await absent.clients()).filter(
       (candidate) => candidate.configPath === fallback,
@@ -476,7 +477,7 @@ it("removes a shared registration once and reports that outcome to both clients"
       ["rea", "mcp"],
     ),
   ).toMatchObject({ status: "configured" });
-  const host = systemUninstallHost(home, undefined, { HOME: home }, "linux");
+  const host = systemUninstallHost(home, undefined, { HOME: home }, platform);
   try {
     const result = await runUninstall(false, host);
     expect(result.status).toBe("complete");
@@ -540,7 +541,7 @@ it.each([true, false])(
       home,
       undefined,
       { HOME: home, OPENCODE_CONFIG: shared },
-      "linux",
+      platform,
     );
     try {
       const claimants = (await host.clients())
@@ -632,7 +633,7 @@ it("does not treat a dangling FreeBuff profile link as installed", async () => {
         )
       : actualFs.realpath(path),
   );
-  const host = systemUninstallHost(home, undefined, { HOME: home }, "linux");
+  const host = systemUninstallHost(home, undefined, { HOME: home }, platform);
   try {
     const result = await runUninstall(false, host);
     expect(result.status).toBe("complete");
@@ -659,7 +660,7 @@ it("serves a completed removal reread when its close retry releases the handle",
   // active while data is purged.
   const home = await createTestTempDirectory("rea-freebuff-reread-close-");
   const setupHost = systemSetupHost(
-    { platform: "linux", homeDirectory: home } as DoctorHost,
+    { platform, homeDirectory: home } as DoctorHost,
     { HOME: home },
   );
   const client = (await setupHost.supportedClients()).find(
@@ -680,7 +681,7 @@ it("serves a completed removal reread when its close retry releases the handle",
     false,
     1,
   );
-  const base = systemUninstallHost(home, undefined, { HOME: home }, "linux");
+  const base = systemUninstallHost(home, undefined, { HOME: home }, platform);
   const host = {
     ...base,
     inspectSkill: async () => {
@@ -714,7 +715,7 @@ describe("ZCode fallback cleanup ownership", () => {
     async (operation) => {
       const home = await createTestTempDirectory("rea-zcode-fallback-close-");
       const host = systemSetupHost(
-        { platform: "linux", homeDirectory: home } as DoctorHost,
+        { platform, homeDirectory: home } as DoctorHost,
         { HOME: home },
       );
       const client = (await host.supportedClients()).find(
@@ -903,7 +904,7 @@ const unscopedRegistrationReaders = [
       readOutcome,
       read: (home: string, environment: NodeJS.ProcessEnv) =>
         readClientRegistrationInspections(home, "/current/rea", {
-          platform: HOST_PLATFORM.platform,
+          platform,
           environment,
         }),
     })),
@@ -914,7 +915,7 @@ const unscopedRegistrationReaders = [
     readOutcome: "completed",
     read: (home: string, environment: NodeJS.ProcessEnv) =>
       readClientRegistrationStatuses(home, "/current/rea", {
-        platform: HOST_PLATFORM.platform,
+        platform,
         environment,
       }),
   },
@@ -928,7 +929,7 @@ const unscopedRegistrationReaders = [
       execute: Parameters<typeof planIntegrationMaintenance>[3],
     ) =>
       planIntegrationMaintenance(home, "/current/rea", environment, execute, {
-        platform: HOST_PLATFORM.platform,
+        platform,
       }),
   },
 ];
@@ -1019,7 +1020,7 @@ it("keeps a supplied registration scope responsible for diagnostics and cleanup 
     expect(
       (
         await readClientRegistrationStatuses(home, "/current/rea", {
-          platform: HOST_PLATFORM.platform,
+          platform,
           environment: { HOME: home },
           resources,
         })
@@ -1043,8 +1044,9 @@ it("keeps a supplied maintenance scope responsible for a refresh-check read whos
   const config = join(home, ".cursor/mcp.json");
   await mkdir(dirname(config), { recursive: true });
   const environment = { HOME: home };
+  const entrypointPath = join(home, "current", "rea.js");
   const [command, ...args] = currentClientRegistrationCommand({
-    entrypointPath: "/current/rea",
+    entrypointPath,
     environment,
   });
   await writeFile(
@@ -1076,10 +1078,10 @@ it("keeps a supplied maintenance scope responsible for a refresh-check read whos
   try {
     const maintenance = await planIntegrationMaintenance(
       home,
-      "/current/rea",
+      entrypointPath,
       environment,
       execute,
-      { platform: HOST_PLATFORM.platform, resources },
+      { platform, resources },
     );
     expect(maintenance.status).toBe("unavailable");
     expect(closeAttempts.length).toBeGreaterThan(0);

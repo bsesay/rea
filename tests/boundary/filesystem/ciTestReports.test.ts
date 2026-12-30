@@ -244,8 +244,9 @@ it("fails before setup when classification fails or no portable test group ran",
     ["success", "false", false],
     ["failure", "true", false],
   ] as const) {
-    const check = execute("bash", ["-c", inputs.run], {
+    const check = execute(workflowBashCommand, ["-c", inputs.run], {
       env: {
+        ...process.env,
         CHANGES_RESULT: classification,
         REPORTS_EXPECTED: reportsExpected,
       },

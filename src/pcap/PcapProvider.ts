@@ -20,6 +20,7 @@ import {
   pcapCaptureHostSupported,
   type PcapRequest,
   type PcapOperation,
+  PCAP_PRODUCER_LIMITS,
 } from "../domain/pcap/pcapAnalysis.js";
 import {
   AnalysisCancelledError,
@@ -58,7 +59,6 @@ import {
   parseCapinfosOutput,
   prepareTsharkBaseOutput,
 } from "./PcapOutput.js";
-import { PCAP_PRODUCER_LIMITS } from "../domain/pcap/pcapAnalysis.js";
 import type { AnalysisParameterLimit } from "../domain/analysisSettings.js";
 import { resolveProducerLimits } from "../domain/producerResourceLimits.js";
 import {
@@ -1249,8 +1249,9 @@ export class PcapProvider {
             "json",
             "--no-duplicate-keys",
             `--temp-dir=${snapshot.configurationPath}`,
+            // Use the text operator so batch launchers never receive pipe tokens.
             "-Y",
-            "dns || mdns || llmnr",
+            "dns or mdns or llmnr",
             "-x",
             "-J",
             "frame dns mdns llmnr",

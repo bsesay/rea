@@ -1,3 +1,4 @@
+import { symbolicLinksAvailable } from "../../fixtures/symbolicLinks.js";
 import { parseMcpToolError } from "../../fixtures/mcpToolError.js";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
@@ -343,49 +344,52 @@ it.runIf(process.platform === "win32")(
   },
 );
 
-it("follows relative symlinks only while they stay inside the root", async () => {
-  const { trace, outsideSha256 } = await traceBesideOutside(
-    [
-      dylibCommand(LC.LOAD_DYLIB, "@loader_path/link/secret.dylib"),
-      dylibCommand(LC.LOAD_DYLIB, "@loader_path/sub/lib/libinner.dylib"),
-    ],
-    // Windows stores these relative link texts as `..\outside` and `..\lib`.
-    async (analyzed) => {
-      await symlink("../outside", join(analyzed, "link"), "dir");
-      await mkdir(join(analyzed, "lib"));
-      await mkdir(join(analyzed, "sub"));
-      await symlink("../lib", join(analyzed, "sub/lib"), "dir");
-      await writeFile(
-        join(analyzed, "lib/libinner.dylib"),
-        machoImage({
-          fileType: FILE_TYPE.dylib,
-          commands: [buildVersionCommand(1)],
+it.skipIf(!symbolicLinksAvailable)(
+  "follows relative symlinks only while they stay inside the root",
+  async () => {
+    const { trace, outsideSha256 } = await traceBesideOutside(
+      [
+        dylibCommand(LC.LOAD_DYLIB, "@loader_path/link/secret.dylib"),
+        dylibCommand(LC.LOAD_DYLIB, "@loader_path/sub/lib/libinner.dylib"),
+      ],
+      // Windows stores these relative link texts as `..\outside` and `..\lib`.
+      async (analyzed) => {
+        await symlink("../outside", join(analyzed, "link"), "dir");
+        await mkdir(join(analyzed, "lib"));
+        await mkdir(join(analyzed, "sub"));
+        await symlink("../lib", join(analyzed, "sub/lib"), "dir");
+        await writeFile(
+          join(analyzed, "lib/libinner.dylib"),
+          machoImage({
+            fileType: FILE_TYPE.dylib,
+            commands: [buildVersionCommand(1)],
+          }),
+        );
+      },
+    );
+    expect(trace.edges.map(({ candidates }) => candidates)).toEqual([
+      [
+        expect.objectContaining({
+          path: "link/secret.dylib",
+          outcome: "escapes-target",
+          resolved_path: null,
         }),
-      );
-    },
-  );
-  expect(trace.edges.map(({ candidates }) => candidates)).toEqual([
-    [
-      expect.objectContaining({
-        path: "link/secret.dylib",
-        outcome: "escapes-target",
-        resolved_path: null,
-      }),
-    ],
-    [
-      expect.objectContaining({
-        path: "sub/lib/libinner.dylib",
-        outcome: "resolved",
-        resolved_path: "lib/libinner.dylib",
-      }),
-    ],
-  ]);
-  expect(trace.images.map(({ path }) => path)).toEqual([
-    "app",
-    "lib/libinner.dylib",
-  ]);
-  expect(JSON.stringify(trace)).not.toContain(outsideSha256);
-});
+      ],
+      [
+        expect.objectContaining({
+          path: "sub/lib/libinner.dylib",
+          outcome: "resolved",
+          resolved_path: "lib/libinner.dylib",
+        }),
+      ],
+    ]);
+    expect(trace.images.map(({ path }) => path)).toEqual([
+      "app",
+      "lib/libinner.dylib",
+    ]);
+    expect(JSON.stringify(trace)).not.toContain(outsideSha256);
+  },
+);
 
 it.skipIf(process.platform === "win32")(
   "does not resolve a non-UTF-8 link target as a replacement-character path",

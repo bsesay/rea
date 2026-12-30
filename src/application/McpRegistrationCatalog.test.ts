@@ -1,6 +1,7 @@
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { realpathSync } from "node:fs";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
@@ -849,15 +850,25 @@ it.each([
 ])(
   "resolves the Windows Kiro root Kiro reads ($name)",
   ({ env, configPath, markerPath }) => {
-    const [client] = supportedClients(
-      "C:\\Users\\alice",
-      "win32",
-      env,
-      {},
-      "kiro",
-    );
-    expect(client).toMatchObject({ name: "kiro", configPath, markerPath });
-    expect(client?.configPathError).toBeUndefined();
+    // These are synthetic paths, including UNC shares. Do not query the host network.
+    const lookup = vi.spyOn(realpathSync, "native").mockImplementation(() => {
+      throw Object.assign(new Error("Missing fixture directory"), {
+        code: "ENOENT",
+      });
+    });
+    try {
+      const [client] = supportedClients(
+        "C:\\Users\\alice",
+        "win32",
+        env,
+        {},
+        "kiro",
+      );
+      expect(client).toMatchObject({ name: "kiro", configPath, markerPath });
+      expect(client?.configPathError).toBeUndefined();
+    } finally {
+      lookup.mockRestore();
+    }
   },
 );
 

@@ -44,6 +44,10 @@ const ghidraSession = (launcher: GhidraFixtureLauncher) => {
           new GhidraClient({
             ...options,
             platform: process.platform,
+            transport:
+              process.platform === "win32"
+                ? "authenticated-loopback-tcp"
+                : "unix-socket",
             launcher,
           }),
       ),

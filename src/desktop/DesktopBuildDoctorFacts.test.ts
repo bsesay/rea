@@ -906,50 +906,53 @@ it.skipIf(process.platform === "win32")(
   },
 );
 
-it("recognizes a gzip runtime archive with a different top folder", async () => {
-  const { root, bin, home } = await buildHost(
-    "rea-desktop-doctor-archive-gzip-",
-  );
-  const packed = join(root, "packed");
-  await mkdir(join(packed, "package", "scripts"), { recursive: true });
-  await writeFile(join(packed, "package", "scripts", "rea.mjs"), "");
-  await writeFile(
-    join(packed, "package", "package.json"),
-    JSON.stringify({ version: PRODUCT_IDENTITY.packageVersion }),
-  );
-  const archive = join(root, "runtime.tar.gz");
-  await execute("tar", ["-czf", archive, "-C", packed, "package"]);
-  const facts = await readFacts(
-    {
-      HOME: home,
-      USERPROFILE: home,
-      PATH: `${bin}:/usr/bin:/bin`,
-      REA_BUILD_COMPUTER_REA_ARCHIVE: archive,
-    },
-    [],
-  );
-  expect(facts.archive).toMatchObject({ path: archive, status: "current" });
+it.skipIf(process.platform === "win32")(
+  "recognizes a gzip runtime archive with a different top folder",
+  async () => {
+    const { root, bin, home } = await buildHost(
+      "rea-desktop-doctor-archive-gzip-",
+    );
+    const packed = join(root, "packed");
+    await mkdir(join(packed, "package", "scripts"), { recursive: true });
+    await writeFile(join(packed, "package", "scripts", "rea.mjs"), "");
+    await writeFile(
+      join(packed, "package", "package.json"),
+      JSON.stringify({ version: PRODUCT_IDENTITY.packageVersion }),
+    );
+    const archive = join(root, "runtime.tar.gz");
+    await execute("tar", ["-czf", archive, "-C", packed, "package"]);
+    const facts = await readFacts(
+      {
+        HOME: home,
+        USERPROFILE: home,
+        PATH: `${bin}:/usr/bin:/bin`,
+        REA_BUILD_COMPUTER_REA_ARCHIVE: archive,
+      },
+      [],
+    );
+    expect(facts.archive).toMatchObject({ path: archive, status: "current" });
 
-  const python = (await execute("which", ["python3"])).stdout.trim();
-  const runner = join(bin, "agent-env");
-  await writeFile(runner, `#!${python}\nprint('agent-env 0.9.1485')\n`, {
-    mode: 0o755,
-  });
-  const withoutSystemPython = await readFacts(
-    {
-      HOME: home,
-      USERPROFILE: home,
-      PATH: bin,
-      REA_AGENT_ENV_COMMAND: runner,
-      REA_BUILD_COMPUTER_REA_ARCHIVE: archive,
-    },
-    [],
-  );
-  expect(withoutSystemPython.archive).toMatchObject({
-    path: archive,
-    status: "current",
-  });
-});
+    const python = (await execute("which", ["python3"])).stdout.trim();
+    const runner = join(bin, "agent-env");
+    await writeFile(runner, `#!${python}\nprint('agent-env 0.9.1485')\n`, {
+      mode: 0o755,
+    });
+    const withoutSystemPython = await readFacts(
+      {
+        HOME: home,
+        USERPROFILE: home,
+        PATH: bin,
+        REA_AGENT_ENV_COMMAND: runner,
+        REA_BUILD_COMPUTER_REA_ARCHIVE: archive,
+      },
+      [],
+    );
+    expect(withoutSystemPython.archive).toMatchObject({
+      path: archive,
+      status: "current",
+    });
+  },
+);
 
 it.skipIf(process.platform === "win32")(
   "settles every client inspection before reporting a retained runner close failure",

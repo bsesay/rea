@@ -1,3 +1,4 @@
+import { noFollowOpenSupported } from "../../../src/reference/ReferenceSourceReaderValidate.js";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -33,7 +34,7 @@ const importGraph = async (cli: TestCli, root: string) => {
   return historicalSourceGraphSchema.parse(result.json);
 };
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "shares runtime authority without promoting unresolved source contexts",
   async ({ cli }) => {
     const root = await createTestTempDirectory(
@@ -142,7 +143,7 @@ cliTest(
   },
 );
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "preserves owned CommonJS factories through erased TypeScript syntax",
   async ({ cli }) => {
     const root = await createTestTempDirectory("rea-reference-ts-factory-");
@@ -189,7 +190,7 @@ cliTest(
   },
 );
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "retains unknown bases when the selected root omits its package scope",
   async ({ cli }) => {
     const parent = await createTestTempDirectory(

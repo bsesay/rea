@@ -5,7 +5,12 @@ import type { CliInstance } from "../../../src/cli/types.js";
 
 /** The real command dispatcher with fixture-owned command definitions and output. */
 export const createCommandCli = (resultOutput?: CliResultOutput) =>
-  createCliShell({ selectedEnvironment: {}, registrations: [], resultOutput });
+  createCliShell({
+    // Keep the user's cached update notice out of terminal output assertions.
+    selectedEnvironment: { NO_UPDATE_NOTIFIER: "1" },
+    registrations: [],
+    resultOutput,
+  });
 
 /** List ordinary commands before routed ones so parity prefers their direct projections. */
 export const registeredContractDescriptions = (cli: CliInstance) => {

@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { expect } from "vitest";
+import { expect, test } from "vitest";
 
 import {
   EDITED_NOTE,
@@ -16,6 +16,10 @@ import { serveCli } from "../boundary/cli/cliServeHarness.js";
 import { buildComputerFakes, connectBuildServer } from "./buildComputerMcp.js";
 import { fakeBuildComputerRea } from "./fakeBuildComputerRea.js";
 import { createTestTempDirectory } from "./temporaryDirectory.js";
+
+// The simulated guest runs capture.py and the REA shell launcher on the
+// host, including the controller's mkfifo control pipe and Unix signals.
+export const buildCaptureTest = test.skipIf(process.platform === "win32");
 
 /** The task the agent writes for the seed-and-end capture. */
 export const BUILD_TASK = {

@@ -84,16 +84,17 @@ it("times out a worker whose ready frame never arrives and stops it", async () =
   // The startup budget also covers the launch. Hold the deadline clock until
   // the stand-in is running, so a slow launch cannot end the test before the
   // missing ready frame is what the deadline interrupts.
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  // Keep real timers for the Windows Job Object polling loop. Restoring
+  // fake timers mid-flight would discard its outstanding poll.
+  vi.useFakeTimers({ toFake: ["performance"] });
   onTestFinished(() => {
     vi.useRealTimers();
   });
   const analysis = worker.analyze(file, budget);
   await fixture.spawned.reached(analysis, "stand-in worker launched");
   vi.advanceTimersByTime(timeoutMs);
-  vi.useRealTimers();
-
   const refused = await analysis;
+  vi.useRealTimers();
   if (refused.ok) throw new Error("Expected a startup deadline");
   expect(primaryAnalysisError(refused.error.error)).toBeInstanceOf(
     AnalysisTimeoutError,

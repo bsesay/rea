@@ -16,7 +16,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep, toNamespacedPath } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parseClientConfiguration } from "../../../src/application/ClientConfigurationDocument.js";
 import { clientConfigurationRecordSchema } from "../../../src/application/ClientConfigurationValues.js";
@@ -233,13 +233,17 @@ it.each([
   "manages Cline's registration in $folder's global storage",
   async ({ client, folder }) => {
     const home = await createTestTempDirectory(`rea-${client}-`);
-    const row = supportedClients(home, "linux", {}).find(
+    const row = supportedClients(home, platform, {}).find(
       ({ name }) => name === client,
     );
     if (row === undefined) throw new Error(`${client} has no table row`);
     const settings = join(
       home,
-      ".config",
+      ...(platform === "win32"
+        ? ["AppData", "Roaming"]
+        : platform === "darwin"
+          ? ["Library", "Application Support"]
+          : [".config"]),
       folder,
       "User",
       "globalStorage",
@@ -249,12 +253,12 @@ it.each([
     expect(row.configPath).toBe(join(settings, "cline_mcp_settings.json"));
     // VSCODE_PORTABLE names VS Code's own portable data, not this editor's.
     expect(
-      supportedClients(home, "linux", {
+      supportedClients(home, platform, {
         VSCODE_PORTABLE: join(home, "portable"),
       }).find(({ name }) => name === client)?.configPath,
     ).toBe(row.configPath);
     expect(
-      supportedClients(home, "linux", {
+      supportedClients(home, platform, {
         VSCODE_PORTABLE: join(home, "portable"),
       }).find(({ name }) => name === "cline_vscode")?.configPath,
     ).toBe(
@@ -271,11 +275,11 @@ it.each([
     );
     // Detected only where that editor's Cline extension has run.
     expect(
-      (await detectClients(home, "linux", {})).map(({ name }) => name),
+      (await detectClients(home, platform, {})).map(({ name }) => name),
     ).not.toContain(client);
     await mkdir(settings, { recursive: true });
     expect(
-      (await detectClients(home, "linux", {})).map(({ name }) => name),
+      (await detectClients(home, platform, {})).map(({ name }) => name),
     ).toContain(client);
 
     await expect(
@@ -283,14 +287,14 @@ it.each([
     ).resolves.toMatchObject({ status: "configured" });
     const status = (
       await readClientRegistrationStatuses(home, command[1], {
-        platform: "linux",
+        platform,
         environment: {},
       })
     ).find(({ client: name }) => name === client);
     expect(status).toMatchObject({ command_identity: "owned" });
     const uninstall = await runUninstall(
       false,
-      systemUninstallHost(home, undefined, {}, "linux"),
+      systemUninstallHost(home, undefined, {}, platform),
     );
     expect(uninstall.items).toContainEqual(
       expect.objectContaining({ name: client, status: "removed" }),
@@ -311,18 +315,19 @@ it("selects the Zed configuration a Linux Flatpak Zed reads", async () => {
   expect(zed()?.configPathError).toContain("cannot tell which Zed");
   // A native folder linked to the Flatpak folder is one configuration.
   await rm(native, { recursive: true });
-  await symlink(sandboxed, native, "dir");
+  await symlink(sandboxed, native, platform === "win32" ? "junction" : "dir");
   expect(zed()?.configPath).toBe(join(native, "settings.json"));
   await rm(native);
   await mkdir(native, { recursive: true });
-  // An XDG_CONFIG_HOME naming the Flatpak folder is one folder, not two.
-  expect(
-    zed({ XDG_CONFIG_HOME: join(home, ".var", "app", "dev.zed.Zed", "config") })
-      ?.configPath,
-  ).toBe(join(sandboxed, "settings.json"));
-  expect(
-    zed({ FLATPAK_XDG_CONFIG_HOME: join(home, "selected") })?.configPath,
-  ).toBe(join(home, "selected", "zed", "settings.json"));
+  // A Windows namespace path spelled with forward slashes is also absolute
+  // to the Linux XDG parser and keeps the fixture's drive and directory identity.
+  const xdg = toNamespacedPath(dirname(sandboxed)).replaceAll(sep, "/");
+  expect(zed({ XDG_CONFIG_HOME: xdg })?.configPath).toBe(
+    join(xdg, "zed", "settings.json"),
+  );
+  expect(zed({ FLATPAK_XDG_CONFIG_HOME: "/selected" })?.configPath).toBe(
+    join("/selected", "zed", "settings.json"),
+  );
   expect(
     zed({ FLATPAK_XDG_CONFIG_HOME: "relative" })?.configPathError,
   ).toContain("FLATPAK_XDG_CONFIG_HOME is relative");

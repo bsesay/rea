@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
+import * as providerProcess from "../process/ProviderProcess.js";
+import * as fileOutput from "../process/ExecFileOutput.js";
 import { AdbProvider } from "./AdbProvider.js";
 
 const startup =
@@ -53,7 +55,37 @@ it.each([false, true])(
       : "unrecognized sha256sum fixture output\n";
     const adb = join(root, "adb");
     await writeFile(adb, adbFixture(root, digestOutput), { mode: 0o755 });
-    const provider = new AdbProvider({ environment: { REA_ADB_PATH: adb } });
+    // Windows has no shebang dispatch. Keep both real launch paths, including
+    // the separate start-server client, and supply Node as their interpreter.
+    if (process.platform === "win32") {
+      const { spawnOwnedProviderProcess } = providerProcess;
+      const { execFileOutput } = fileOutput;
+      const owned = vi
+        .spyOn(providerProcess, "spawnOwnedProviderProcess")
+        .mockImplementation((input) =>
+          input.command === adb
+            ? spawnOwnedProviderProcess({
+                ...input,
+                command: process.execPath,
+                arguments: [adb, ...input.arguments],
+              })
+            : spawnOwnedProviderProcess(input),
+        );
+      const server = vi
+        .spyOn(fileOutput, "execFileOutput")
+        .mockImplementation((command, args, options) =>
+          command === adb
+            ? execFileOutput(process.execPath, [adb, ...args], options)
+            : execFileOutput(command, args, options),
+        );
+      onTestFinished(() => {
+        owned.mockRestore();
+        server.mockRestore();
+      });
+    }
+    const provider = new AdbProvider({
+      environment: { REA_ADB_PATH: adb, SystemRoot: process.env.SystemRoot },
+    });
     onTestFinished(() => provider.close());
     const result = await provider.execute({
       operation: "push_adb_file",

@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
 import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join } from "node:path/posix";
 
 import { describe, expect, it } from "vitest";
 
-import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
+import { createPosixTempDirectory } from "../../tests/fixtures/posixTempDirectory.js";
 import {
   APT_LOCATIONS,
   inspectAptRepositories,
@@ -30,7 +30,7 @@ describe.skipIf(
   it.each(["list", "sources"] as const)(
     "preserves commas in %s repository fields through key retention and package attribution",
     async (format) => {
-      const root = await createTestTempDirectory("apt-source-commas-");
+      const root = await createPosixTempDirectory("apt-source-commas-");
       const sources = join(root, `vendor.${format}`);
       const key = join(root, "vendor.gpg");
       const lists = join(root, "lists");
@@ -182,7 +182,7 @@ it.each([
 ] as const)(
   "retains separate sanitized authored and observed APT URIs for %s",
   async (authored, observed, retained, credentials) => {
-    const root = await createTestTempDirectory("apt-repo-replay-");
+    const root = await createPosixTempDirectory("apt-repo-replay-");
     const file = join(root, "vendor.list");
     await writeFile(file, `deb ${authored} stable main\n`);
     const source = "https://vendor.invalid/a stable/main arm64 Packages";
@@ -222,7 +222,7 @@ it.each([
   },
 );
 
-it.skipIf(process.platform === "win32").each([
+it.each([
   {
     authored: "ma%69n cont%72ib",
     effective: ["main", "contrib"],
@@ -232,7 +232,7 @@ it.skipIf(process.platform === "win32").each([
 ])(
   "uses the same replay decision for one-line repository components $authored",
   async ({ authored, effective, replayable }) => {
-    const root = await createTestTempDirectory("apt-list-replay-");
+    const root = await createPosixTempDirectory("apt-list-replay-");
     const file = join(root, "vendor.list");
     const key = join(root, "vendor.gpg");
     const uri = "https://vendor.invalid/apt";
@@ -324,7 +324,7 @@ it.skipIf(process.platform === "win32").each([
 );
 
 it("records an expanded APT source suite separately from the authored suite", async () => {
-  const root = await createTestTempDirectory("apt-source-suite-");
+  const root = await createPosixTempDirectory("apt-source-suite-");
   const file = join(root, "vendor.sources");
   const uri = "https://vendor.invalid/archive/";
   const suite = "stable/binary-$(ARCH)/";
@@ -366,7 +366,7 @@ it("records an expanded APT source suite separately from the authored suite", as
   });
 });
 
-it.each([
+it.for([
   ["https://vendor.invalid:/archive", "https://vendor.invalid/archive/"],
   [
     "https://vendor.invalid:80abc/archive",
@@ -375,14 +375,16 @@ it.each([
   ["https://vendor.invalid:https/archive", "https://vendor.invalid/archive/"],
   ["https://[2001:db8::11]:80abc/apt", "https://[2001:db8::11]:80/apt/"],
   ["https://[2001:db8::11]:https/apt", "https://[2001:db8::11]/apt/"],
-])(
+] as const)(
   "retains authored %s when APT reports %s, including its signing key",
-  async (authored, repoUri) => {
-    const root = await createTestTempDirectory("apt-port-suffix-");
+  async ([authored, repoUri], { skip }) => {
+    const root = await createPosixTempDirectory("apt-port-suffix-");
     const sources = join(root, "vendor.sources");
     const key = join(root, "vendor.gpg");
     const lists = join(root, "lists");
     const baseUri = `${repoUri}dists/stable/`;
+    if (process.platform === "win32" && aptListFileName(baseUri).includes(":"))
+      skip("Windows cannot create APT list filenames containing colons");
     const source = `${repoUri.slice(0, -1)} stable/main amd64 Packages`;
     await mkdir(lists);
     await writeFile(key, VENDOR_A.key);
@@ -442,7 +444,7 @@ it.each([
 );
 
 it("withholds an undecodable APT index and preserves an intact peer", async () => {
-  const root = await createTestTempDirectory("apt-index-encoding-");
+  const root = await createPosixTempDirectory("apt-index-encoding-");
   const file = join(root, "vendor.list");
   await writeFile(
     file,
@@ -511,7 +513,7 @@ it("withholds an undecodable APT index and preserves an intact peer", async () =
 it.each(["list", "sources"] as const)(
   "does not broaden %s Signed-By fingerprint restrictions to every key in a keyring",
   async (format) => {
-    const root = await createTestTempDirectory("apt-signed-by-");
+    const root = await createPosixTempDirectory("apt-signed-by-");
     const sources = join(root, `vendor.${format}`);
     const key = join(root, "vendor.gpg");
     const trustedParts = join(root, "trusted.gpg.d");
@@ -586,7 +588,7 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
   "an InRelease the check cannot reach beside a readable detached pair",
   () => {
     it("keeps the release.gpg and Release files apt still holds", async () => {
-      const root = await createTestTempDirectory("apt-inrelease-");
+      const root = await createPosixTempDirectory("apt-inrelease-");
       const lists = join(root, "lists");
       const sources = join(root, "vendor.list");
       const key = join(root, "vendor.gpg");
@@ -664,7 +666,7 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       // Only an InRelease known to be missing establishes that apt holds no
       // signed release. An unprobed one may still be there, so the check has to
       // report that it could not tell rather than absence.
-      const root = await createTestTempDirectory("apt-inrelease-unknown-");
+      const root = await createPosixTempDirectory("apt-inrelease-unknown-");
       const lists = join(root, "lists");
       const sources = join(root, "vendor.list");
       const key = join(root, "vendor.gpg");
@@ -726,7 +728,7 @@ describe.skipIf(
   process.platform !== "linux" || !existsSync("/usr/bin/apt-config"),
 )("resolveAptLocations with apt-config", () => {
   it("preserves newline paths printed by the real apt-config command", async () => {
-    const root = await createTestTempDirectory("apt-config-newline-");
+    const root = await createPosixTempDirectory("apt-config-newline-");
     const selected = {
       lists: `${root}/user's\nlists/`,
       trustedParts: `${root}/trusted\nparts/`,
@@ -765,7 +767,7 @@ describe.skipIf(
   ] as const)(
     "keeps APT architecture %s only when it is an architecture token",
     async (configured, kept) => {
-      const root = await createTestTempDirectory("apt-config-arch-");
+      const root = await createPosixTempDirectory("apt-config-arch-");
       const selected = {
         lists: `${root}/lists/`,
         trustedParts: `${root}/trusted/`,
@@ -800,7 +802,7 @@ describe.skipIf(
   );
 
   it("reads the lists folder an APT_CONFIG file names, resolved under Dir::State", async () => {
-    const root = await createTestTempDirectory("apt-config-");
+    const root = await createPosixTempDirectory("apt-config-");
     const config = join(root, "apt.conf");
     await writeFile(
       config,

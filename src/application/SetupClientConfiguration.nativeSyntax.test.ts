@@ -92,58 +92,62 @@ const observedConfiguration = z.object({
   filesRepeat: z.array(z.string()),
 });
 
-it("repairs equal-launcher Copilot JSONC syntax while strict JSON and standard JSONC remain idempotent", async () => {
-  const home = await createTestTempDirectory("rea-setup-native-syntax-");
-  const entrypoint = join(home, "native-syntax.mjs");
-  await mkdir(join(home, "config"));
-  await writeFile(entrypoint, CONFIGURATION_PROGRAM);
-  const processes = createTestProcessRegistry();
-  try {
-    const child = await processes.run(
-      process.execPath,
-      ["--import", "tsx", entrypoint],
-      {
-        env: registrationChildEnvironment(home),
-      },
-    );
-    expect(child.exitCode, child.stderr).toBe(0);
-    const { copilot, standard, command } = z
-      .object({
-        command: z.array(z.string()).min(1),
-        copilot: observedConfiguration,
-        standard: observedConfiguration,
-      })
-      .parse(JSON.parse(child.stdout));
-    expect(command.at(-1)).toBe("mcp");
-    expect(copilot.strictControl).toEqual({
-      aligned: true,
-      inspection: "already_current",
-      status: "unchanged",
-    });
-    expect(copilot.before).toEqual({ aligned: false, inspection: "update" });
-    expect(copilot.status).toBe("configured");
-    expect(copilot.strict).toBe(true);
-    expect(copilot.document).toEqual(copilot.original);
-    expect(copilot.backup).toBe(copilot.jsonc);
-    expect(copilot.alignedAfter).toBe(true);
-    expect(copilot.repeatStatus).toBe("unchanged");
-    expect(copilot.stableRepeat).toBe(true);
-    expect(copilot.filesRepeat).toEqual(copilot.filesAfter);
-    expect(standard.strictControl).toEqual({
-      aligned: true,
-      inspection: "already_current",
-      status: "unchanged",
-    });
-    expect(standard.before).toEqual({
-      aligned: true,
-      inspection: "already_current",
-    });
-    expect(standard.status).toBe("unchanged");
-    expect(standard.after).toBe(standard.jsonc);
-    expect(standard.filesAfter).toEqual(standard.filesBefore);
-    expect(standard.repeatStatus).toBe("unchanged");
-    expect(standard.stableRepeat).toBe(true);
-  } finally {
-    await processes.shutdown();
-  }
-});
+it(
+  "repairs equal-launcher Copilot JSONC syntax while strict JSON and standard JSONC remain idempotent",
+  { tags: ["long-running"] },
+  async () => {
+    const home = await createTestTempDirectory("rea-setup-native-syntax-");
+    const entrypoint = join(home, "native-syntax.mjs");
+    await mkdir(join(home, "config"));
+    await writeFile(entrypoint, CONFIGURATION_PROGRAM);
+    const processes = createTestProcessRegistry();
+    try {
+      const child = await processes.run(
+        process.execPath,
+        ["--import", "tsx", entrypoint],
+        {
+          env: registrationChildEnvironment(home),
+        },
+      );
+      expect(child.exitCode, child.stderr).toBe(0);
+      const { copilot, standard, command } = z
+        .object({
+          command: z.array(z.string()).min(1),
+          copilot: observedConfiguration,
+          standard: observedConfiguration,
+        })
+        .parse(JSON.parse(child.stdout));
+      expect(command.at(-1)).toBe("mcp");
+      expect(copilot.strictControl).toEqual({
+        aligned: true,
+        inspection: "already_current",
+        status: "unchanged",
+      });
+      expect(copilot.before).toEqual({ aligned: false, inspection: "update" });
+      expect(copilot.status).toBe("configured");
+      expect(copilot.strict).toBe(true);
+      expect(copilot.document).toEqual(copilot.original);
+      expect(copilot.backup).toBe(copilot.jsonc);
+      expect(copilot.alignedAfter).toBe(true);
+      expect(copilot.repeatStatus).toBe("unchanged");
+      expect(copilot.stableRepeat).toBe(true);
+      expect(copilot.filesRepeat).toEqual(copilot.filesAfter);
+      expect(standard.strictControl).toEqual({
+        aligned: true,
+        inspection: "already_current",
+        status: "unchanged",
+      });
+      expect(standard.before).toEqual({
+        aligned: true,
+        inspection: "already_current",
+      });
+      expect(standard.status).toBe("unchanged");
+      expect(standard.after).toBe(standard.jsonc);
+      expect(standard.filesAfter).toEqual(standard.filesBefore);
+      expect(standard.repeatStatus).toBe("unchanged");
+      expect(standard.stableRepeat).toBe(true);
+    } finally {
+      await processes.shutdown();
+    }
+  },
+);

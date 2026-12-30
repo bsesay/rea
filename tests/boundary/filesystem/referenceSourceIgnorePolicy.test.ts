@@ -1,3 +1,4 @@
+import { noFollowOpenSupported } from "../../../src/reference/ReferenceSourceReaderValidate.js";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -15,7 +16,8 @@ const importTree = async (root: string) => {
   return result.value;
 };
 
-it("retains caller negations across project scopes while secrets remain excluded", async () => {
+it("retains caller negations across project scopes while secrets remain excluded", async (context) => {
+  if (!noFollowOpenSupported()) context.skip();
   const root = await createTestTempDirectory("rea-reference-caller-policy-");
   await mkdir(join(root, "nested"));
   await writeFile(join(root, ".gitignore"), "*.log\n");
@@ -31,7 +33,11 @@ it("retains caller negations across project scopes while secrets remain excluded
   if (!result.ok) throw result.error;
   for (const path of ["keep.log", "nested/keep.log"])
     expect(result.value.entries).toContainEqual(
-      expect.objectContaining({ path, kind: "file", content_state: "hashed" }),
+      expect.objectContaining({
+        path,
+        kind: "file",
+        content_state: "hashed",
+      }),
     );
   expect(result.value.exclusions).toContainEqual({
     path: "secret.log",
@@ -47,7 +53,8 @@ it("retains caller negations across project scopes while secrets remain excluded
   });
 });
 
-it("keeps unreadable scoped policy fatal after opening a readable directory", async () => {
+it("keeps unreadable scoped policy fatal after opening a readable directory", async (context) => {
+  if (!noFollowOpenSupported()) context.skip();
   const root = await createTestTempDirectory(
     "rea-reference-scoped-policy-refusal-",
   );
@@ -72,14 +79,17 @@ it("keeps unreadable scoped policy fatal after opening a readable directory", as
   );
 });
 
-it("scopes nested ignore rules and honors local Git case policy", async () => {
+it("scopes nested ignore rules and honors local Git case policy", async (context) => {
+  if (!noFollowOpenSupported()) context.skip();
   const fixture = await createTestTempDirectory("rea-reference-scoped-policy-");
   const git = await createReferenceSourceGitFixture(fixture);
   const root = join(fixture, "source");
   await mkdir(root);
   await git(root, "init", "--initial-branch=main");
   await git(root, "config", "core.ignorecase", "false");
-  await mkdir(join(root, "packages", "widget", "blocked"), { recursive: true });
+  await mkdir(join(root, "packages", "widget", "blocked"), {
+    recursive: true,
+  });
   await mkdir(join(root, "packages", "widget", "node_modules"));
   await mkdir(join(root, "sibling"));
   await writeFile(join(root, ".gitignore"), "*.tmp\n*.CASE\nblocked/\n");

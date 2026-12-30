@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
@@ -29,6 +29,10 @@ it.each([
       join(directory, "recording.mjs"),
       `
 import {promisify} from 'node:util';
+// The CLI is recorded below. Avoid loading the full CLI catalog for its
+// unused argv while retaining the verifier's real MCP request policy.
+export { completeEvidenceClient } from ${JSON.stringify(new URL("../../../scripts/lib/complete-evidence.mjs", import.meta.url).href)};
+export const completeEvidenceCliArguments = args => args;
 const path=process.env.INPUT;
 const identity={sha256:'a'.repeat(64),bytes:1};
 const report={artifact:{path,...identity},magic:0xfab11baf,sections:[],images:[{type_count:1}],types:[{declaring_type:-1,method_start:0,method_count:1}],methods:[{declaring_type:0,name:'AuthoredMethod'}],fields:[],properties:[],events:[],parameters:[],string_literals:[]};
@@ -61,7 +65,7 @@ export const hashVerifierFile=async()=>identity;
       `
 import {registerHooks} from 'node:module';import {pathToFileURL} from 'node:url';
 registerHooks({resolve(specifier,context,next){
- if(context.parentURL?.endsWith('/scripts/verify-il2cpp-metadata.mjs')&&['node:child_process','@modelcontextprotocol/client','@modelcontextprotocol/client/stdio','../dist/contracts/toolContracts.js','./lib/mcp-verifier-results.mjs','./lib/verifier-file-resources.mjs'].includes(specifier))return {shortCircuit:true,url:pathToFileURL(process.env.RECORDING).href};
+ if(context.parentURL?.endsWith('/scripts/verify-il2cpp-metadata.mjs')&&['node:child_process','@modelcontextprotocol/client','@modelcontextprotocol/client/stdio','../dist/contracts/toolContracts.js','./lib/mcp-verifier-results.mjs','./lib/verifier-file-resources.mjs','./lib/complete-evidence.mjs'].includes(specifier))return {shortCircuit:true,url:pathToFileURL(process.env.RECORDING).href};
  return next(specifier,context);
 }});
 `,
@@ -70,7 +74,7 @@ registerHooks({resolve(specifier,context,next){
       process.execPath,
       [
         "--import",
-        join(directory, "hook.mjs"),
+        pathToFileURL(join(directory, "hook.mjs")).href,
         fileURLToPath(
           new URL(
             "../../../scripts/verify-il2cpp-metadata.mjs",

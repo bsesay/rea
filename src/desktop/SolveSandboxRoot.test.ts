@@ -8,7 +8,7 @@ import { SolveSandboxRoot } from "./SolveSandboxRoot.js";
 it("joins overlapping cleanup requests for one owned root", async () => {
   const parent = await createTestTempDirectory("solve-root-overlap-");
   const python = execFileSync(
-    "python3",
+    process.platform === "win32" ? "python" : "python3",
     ["-c", "import sys; print(sys.executable)"],
     { encoding: "utf8" },
   ).trim();

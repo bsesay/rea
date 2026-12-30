@@ -21,7 +21,11 @@ describe("walkHomeState", () => {
     await writeFile(join(home, ".config/app/settings.ini"), "a=1\n");
     await mkdir(join(home, "capture/content"), { recursive: true });
     await writeFile(join(home, "capture/content/x"), "x");
-    await symlink(join(home, ".config"), join(home, "config-link"));
+    await symlink(
+      join(home, ".config"),
+      join(home, "config-link"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
 
     const walk = await walkHomeState([home], [join(home, "capture")], 100);
 
@@ -76,7 +80,7 @@ describe("walkHomeState", () => {
   });
 
   // Root reads every path, so the unreadable entries exist only for other users.
-  it.skipIf(process.getuid?.() === 0)(
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "counts entries and roots whose state it could not read as unchecked",
     async () => {
       const home = await createTestTempDirectory("desktop-walk-unread-");

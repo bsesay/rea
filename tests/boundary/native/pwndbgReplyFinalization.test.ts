@@ -42,6 +42,7 @@ import {
 import { projectAnalysisError } from "../../../src/domain/analysisErrorProjection.js";
 import { recordedCrashSchema } from "../../../src/domain/native/recordedCrash.js";
 import { PwntoolsRecordedCrashProvider } from "../../../src/native/pwntools/PwntoolsRecordedCrashProvider.js";
+import { spawnNodeWorker } from "../../fixtures/nodeProviderProcess.js";
 import { runOwnedCommand } from "../../../src/process/OwnedCommand.js";
 import { snapshotEnvironment } from "../../../src/process/snapshotEnvironment.js";
 import {
@@ -128,6 +129,7 @@ const fixture = async (
             ],
           },
           { timeoutMs: 10_000, diagnosticBytes: 1024 * 1024 },
+          { launcher: spawnNodeWorker },
         );
         exits.push(output.exitCode);
         return output;

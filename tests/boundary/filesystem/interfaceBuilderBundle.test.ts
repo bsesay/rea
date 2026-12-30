@@ -15,6 +15,7 @@ import {
   varint,
 } from "../../../src/artifacts/apple/NibArchive.fixture.js";
 import { thinMach } from "../../../src/domain/binaryTarget.fixture.js";
+import { symbolicLinksAvailable } from "../../fixtures/symbolicLinks.js";
 import { xcodeIbtoolAvailable } from "../../fixtures/ibtool.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
@@ -750,6 +751,7 @@ describe("bounded Interface Builder archive decoding", () => {
   ])("preserves discovery coverage for %s", async (kind, context) => {
     if (kind === "invalid-byte-name" && process.platform !== "linux")
       context.skip();
+    if (kind.endsWith("-symlink") && !symbolicLinksAvailable) context.skip();
     const bundle = await createTestTempDirectory("rea-ib-traversal-");
     if (kind === "invalid-byte-name")
       await writeFile(

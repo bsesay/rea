@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../support/testWait.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,7 +47,7 @@ async function probe(mode: string) {
           mode,
           target,
         ],
-        { timeout: 25_000 },
+        { timeout: testWaitDeadline() },
       ),
     [() => owner.close()],
   );

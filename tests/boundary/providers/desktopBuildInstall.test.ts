@@ -12,7 +12,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vitest";
+import { describe, expect, test } from "vitest";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import { PRODUCT_IDENTITY } from "../../../src/identity.js";
 import { readDesktopBuildFacts } from "../../../src/desktop/DesktopBuildDoctorFacts.js";
@@ -35,6 +35,9 @@ import {
   appImageRequest,
   tarballRequest,
 } from "../../../src/domain/desktop/appBuild.fixture.js";
+
+// The rendered Linux installers run through sh and use Unix modes and links.
+const it = test.skipIf(process.platform === "win32");
 
 const execute = promisify(execFile);
 

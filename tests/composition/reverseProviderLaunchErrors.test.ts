@@ -3,7 +3,10 @@ import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import * as processOutput from "../../src/process/ExecFileOutput.js";
-import { OwnedCommandFailure } from "../../src/process/OwnedCommand.js";
+import {
+  OwnedCommandFailure,
+  runOwnedCommand,
+} from "../../src/process/OwnedCommand.js";
 import {
   DarwinProcessOwnershipInspectionError,
   type DarwinCompilerOutcome,
@@ -73,7 +76,7 @@ it.each(["ENOENT", "EACCES", "EPERM", "ENOTDIR", "EIO"] as const)(
             action: expect.stringContaining("REA_OBJDUMP_COMMAND"),
           },
         });
-        expect(projected.message).toContain(command);
+        expect(projected.message).toContain(JSON.stringify(command));
         expect(projected.message).toContain(
           code === "EIO" ? `EIO from spawn ${command}` : code,
         );
@@ -552,20 +555,42 @@ it("keeps caller cancellation primary when macOS helper preparation is cancelled
   }
 });
 
+/** Windows jobs do not capture POSIX baselines. Inject the same rejection
+ * at the owned launch boundary there, keeping native baseline calls elsewhere. */
+const rejectBaseline = (
+  failure: ProcessAdmissionError | LinuxOwnedProcessPrerequisiteError,
+): typeof runOwnedCommand => {
+  if (systemProcessOwnershipHost.captureBaseline !== undefined) {
+    const capture = vi
+      .spyOn(systemProcessOwnershipHost, "captureBaseline")
+      .mockRejectedValue(failure);
+    onTestFinished(() => {
+      capture.mockRestore();
+    });
+    return runOwnedCommand;
+  }
+  return (spawn, limits, options) =>
+    runOwnedCommand(spawn, limits, {
+      ...options,
+      launcher: async () => {
+        throw failure;
+      },
+    });
+};
+
 it("uses platform-aware recovery without /proc when Darwin baseline capture rejects identity_snapshot_unavailable", async () => {
   const { directory } = await createArtifact();
   const command = resolve(directory, "configured-objdump");
   const platformSpy = vi
     .spyOn(systemProcessOwnershipHost, "platform", "get")
     .mockReturnValue("darwin");
-  const captureSpy = vi
-    .spyOn(systemProcessOwnershipHost, "captureBaseline")
-    .mockRejectedValue(
-      new ProcessAdmissionError("identity_snapshot_unavailable", {
-        live_processes: 2,
-      }),
-    );
+  const runOwned = rejectBaseline(
+    new ProcessAdmissionError("identity_snapshot_unavailable", {
+      live_processes: 2,
+    }),
+  );
   const service = new TestReverseEngineeringService({
+    runOwned,
     environment: { REA_OBJDUMP_COMMAND: command },
   });
   try {
@@ -595,7 +620,6 @@ it("uses platform-aware recovery without /proc when Darwin baseline capture reje
     }
     expect(service.observedLaunchFailures()).toEqual({});
   } finally {
-    captureSpy.mockRestore();
     platformSpy.mockRestore();
     await service.close();
     await rm(directory, { recursive: true, force: true });
@@ -613,14 +637,13 @@ it("preserves Darwin baseline_unavailable admission failure without blaming conf
     path: "ps",
     syscall: "spawn ps",
   });
-  const captureSpy = vi
-    .spyOn(systemProcessOwnershipHost, "captureBaseline")
-    .mockRejectedValue(
-      new ProcessAdmissionError("baseline_unavailable", undefined, {
-        cause: psMissing,
-      }),
-    );
+  const runOwned = rejectBaseline(
+    new ProcessAdmissionError("baseline_unavailable", undefined, {
+      cause: psMissing,
+    }),
+  );
   const service = new TestReverseEngineeringService({
+    runOwned,
     environment: { REA_OBJDUMP_COMMAND: command },
   });
   try {
@@ -647,7 +670,6 @@ it("preserves Darwin baseline_unavailable admission failure without blaming conf
     }
     expect(service.observedLaunchFailures()).toEqual({});
   } finally {
-    captureSpy.mockRestore();
     platformSpy.mockRestore();
     await service.close();
     await rm(directory, { recursive: true, force: true });
@@ -680,7 +702,7 @@ it("preserves provider-launch ENOENT when configured command path contains ps su
     }
     expect(service.observedLaunchFailures()).toMatchObject({
       inspect_with_objdump: {
-        reason: expect.stringContaining(command),
+        reason: expect.stringContaining(JSON.stringify(command)),
         remediation: expect.stringContaining("REA_OBJDUMP_COMMAND"),
       },
     });
@@ -695,17 +717,16 @@ it.each(["identity_snapshot_unavailable", "baseline_unavailable"] as const)(
   async (code) => {
     const { directory } = await createArtifact();
     const command = resolve(directory, "configured-objdump");
-    const captureSpy = vi
-      .spyOn(systemProcessOwnershipHost, "captureBaseline")
-      .mockRejectedValue(
-        new ProcessAdmissionError(
-          code,
-          code === "identity_snapshot_unavailable"
-            ? { live_processes: 2 }
-            : undefined,
-        ),
-      );
+    const runOwned = rejectBaseline(
+      new ProcessAdmissionError(
+        code,
+        code === "identity_snapshot_unavailable"
+          ? { live_processes: 2 }
+          : undefined,
+      ),
+    );
     const service = new TestReverseEngineeringService({
+      runOwned,
       environment: { REA_OBJDUMP_COMMAND: command },
     });
     try {
@@ -734,7 +755,6 @@ it.each(["identity_snapshot_unavailable", "baseline_unavailable"] as const)(
       }
       expect(service.observedLaunchFailures()).toEqual({});
     } finally {
-      captureSpy.mockRestore();
       await service.close();
       await rm(directory, { recursive: true, force: true });
     }
@@ -744,14 +764,13 @@ it.each(["identity_snapshot_unavailable", "baseline_unavailable"] as const)(
 it("preserves host process ownership admission failure in baseline capture without blaming rizin command", async () => {
   const { directory, path } = await createArtifact();
   const command = resolve(directory, "configured-rizin");
-  const captureSpy = vi
-    .spyOn(systemProcessOwnershipHost, "captureBaseline")
-    .mockRejectedValue(
-      new ProcessAdmissionError("identity_snapshot_unavailable", {
-        live_processes: 1,
-      }),
-    );
+  const runOwned = rejectBaseline(
+    new ProcessAdmissionError("identity_snapshot_unavailable", {
+      live_processes: 1,
+    }),
+  );
   const service = new TestReverseEngineeringService({
+    runOwned,
     environment: { REA_RIZIN_COMMAND: command },
   });
   try {
@@ -782,7 +801,6 @@ it("preserves host process ownership admission failure in baseline capture witho
     }
     expect(service.observedLaunchFailures()).toEqual({});
   } finally {
-    captureSpy.mockRestore();
     await service.close();
     await rm(directory, { recursive: true, force: true });
   }
@@ -899,12 +917,11 @@ it.each(["EIO", "EPERM"] as const)(
       path: "ps",
       syscall: "spawn ps",
     });
-    const captureSpy = vi
-      .spyOn(systemProcessOwnershipHost, "captureBaseline")
-      .mockRejectedValue(
-        new LinuxOwnedProcessPrerequisiteError(systemError, systemCode),
-      );
+    const runOwned = rejectBaseline(
+      new LinuxOwnedProcessPrerequisiteError(systemError, systemCode),
+    );
     const service = new TestReverseEngineeringService({
+      runOwned,
       environment: { REA_OBJDUMP_COMMAND: command },
     });
     try {
@@ -937,7 +954,6 @@ it.each(["EIO", "EPERM"] as const)(
       }
       expect(service.observedLaunchFailures()).toEqual({});
     } finally {
-      captureSpy.mockRestore();
       await service.close();
       await rm(directory, { recursive: true, force: true });
     }
@@ -1022,7 +1038,7 @@ it("tracks observed launch failures and clears them after subsequent successful 
     expect(failed.ok).toBe(false);
     expect(service.observedLaunchFailures()).toMatchObject({
       inspect_with_objdump: {
-        reason: expect.stringContaining(command),
+        reason: expect.stringContaining(JSON.stringify(command)),
         remediation: expect.stringContaining("REA_OBJDUMP_COMMAND"),
       },
     });
@@ -1096,7 +1112,7 @@ it("preserves newer launch failure when older successful launch completes out of
     expect(call2Result.ok).toBe(false);
     expect(service.observedLaunchFailures()).toMatchObject({
       inspect_with_objdump: {
-        reason: expect.stringContaining(command),
+        reason: expect.stringContaining(JSON.stringify(command)),
         remediation: expect.stringContaining("REA_OBJDUMP_COMMAND"),
       },
     });
@@ -1108,7 +1124,7 @@ it("preserves newer launch failure when older successful launch completes out of
     // Call 1 succeeded with an older dispatch than call 2's failure; failure must not be cleared
     expect(service.observedLaunchFailures()).toMatchObject({
       inspect_with_objdump: {
-        reason: expect.stringContaining(command),
+        reason: expect.stringContaining(JSON.stringify(command)),
         remediation: expect.stringContaining("REA_OBJDUMP_COMMAND"),
       },
     });
@@ -1190,7 +1206,7 @@ it("ignores older launch failure when newer successful launch completes first an
     expect(call3Result.ok).toBe(false);
     expect(service.observedLaunchFailures()).toMatchObject({
       inspect_with_objdump: {
-        reason: expect.stringContaining(command),
+        reason: expect.stringContaining(JSON.stringify(command)),
         remediation: expect.stringContaining("REA_OBJDUMP_COMMAND"),
       },
     });
@@ -1231,7 +1247,7 @@ it("preserves provider-launch ENOENT for a real execute_rizin_command target and
     }
     expect(service.observedLaunchFailures()).toMatchObject({
       execute_rizin_command: {
-        reason: expect.stringContaining(command),
+        reason: expect.stringContaining(JSON.stringify(command)),
         remediation: expect.stringContaining("REA_RIZIN_COMMAND"),
       },
     });

@@ -117,7 +117,11 @@ export const createTestProcessRegistry = (
       child.stdin.once("error", (error: NodeJS.ErrnoException) => {
         // A child can reject input by exiting while the parent is writing.
         // Keep its exit status and captured output as the command result.
-        if (error.code !== "EPIPE") inputFailure = error;
+        if (
+          error.code !== "EPIPE" &&
+          !(process.platform === "win32" && error.code === "EOF")
+        )
+          inputFailure = error;
       });
       if (input === undefined) child.stdin.end();
       else child.stdin.end(input);

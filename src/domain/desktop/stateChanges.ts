@@ -140,6 +140,14 @@ const walk = (
     path.length -= segment.length + 1;
   };
   if (Array.isArray(from) && into.keyed === true) {
+    // Unchanged scalar arrays can fill a view. Avoid allocating selector
+    // candidates, keys and partners for every value on both sides.
+    if (
+      Array.isArray(other) &&
+      from.length === other.length &&
+      from.every((item, index) => item === other[index])
+    )
+      return;
     const members = keyedMembers(from, other, {
       older: into.older === true,
       list: path.segments.map((segment) => `/${segment}`).join(""),

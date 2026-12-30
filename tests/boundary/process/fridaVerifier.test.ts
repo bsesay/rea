@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -47,7 +48,7 @@ registerHooks({ resolve(specifier, context, next) {
       process.execPath,
       [
         "--import",
-        preload,
+        pathToFileURL(preload).href,
         "scripts/verify-frida.mjs",
         ...(remote ? ["--address", "127.0.0.1:27042", "--pid", "41"] : []),
       ],

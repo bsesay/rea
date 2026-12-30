@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect } from "vitest";
 
 import {
   BREAD_NOTE,
@@ -11,6 +11,7 @@ import { toolContract } from "../../../src/contracts/toolContracts.js";
 import {
   BUILD_REQUEST as REQUEST,
   BUILD_TASK as ADD_EGGS,
+  buildCaptureTest as it,
   buildCaptureFakes as fakes,
 } from "../../fixtures/buildCaptureFakes.js";
 import { callOk, startBuildComputer } from "../../fixtures/buildComputerMcp.js";

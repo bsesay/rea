@@ -84,7 +84,7 @@ if (mode === "flood_silent") {
   setInterval(() => undefined, 1_000);
 } else if (mode === "silent") setInterval(() => undefined, 1_000);
 else {
-  await rm(endpointPath, { force: true });
+  if (transport === "unix-socket") await rm(endpointPath, { force: true });
   const sockets = new Set();
   let rejectedConnections = 0;
   const server = createServer((socket) => {

@@ -255,6 +255,12 @@ const moduleCompatibility = (
     moduleFilename(scope, false, platform).length === 0
   )
     return "unknown";
+  // A root path can carry a fallback display label, not a module filename.
+  if (
+    symbol.module_path !== null &&
+    moduleFilename(symbol.module_path, false, platform) === ""
+  )
+    return "unknown";
   const observedValues = isAbsoluteModulePath(scope, platform)
     ? [symbol.module_path]
     : [symbol.module_name, symbol.module_path];

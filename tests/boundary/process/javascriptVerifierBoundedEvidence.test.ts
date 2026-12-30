@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { execFile } from "node:child_process";
 import { realpath, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -55,7 +56,7 @@ process.on('exit', () => fs.writeSync(2, 'Evidence close attempts: ' + attempts 
       process.execPath,
       [
         "--import",
-        preload,
+        pathToFileURL(preload).href,
         "scripts/verify/javascript/runtime-observation.mjs",
         "--application",
         application,
@@ -123,7 +124,7 @@ syncBuiltinESMExports();
     process.execPath,
     [
       "--import",
-      preload,
+      pathToFileURL(preload).href,
       "scripts/verify/javascript/runtime-observation.mjs",
       "--application",
       application,

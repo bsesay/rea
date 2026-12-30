@@ -693,7 +693,9 @@ describe("layer baseline ratchet", () => {
     );
     const result = run(root, "--shrink-layer-baseline");
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Could not inspect src/native/Broken.ts");
+    expect(result.stderr).toContain(
+      `Could not inspect ${join("src", "native", "Broken.ts")}`,
+    );
     expect(await recorded(root)).toEqual({
       upward: { "native -> application": 1 },
       cycles: [],

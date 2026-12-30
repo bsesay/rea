@@ -1,7 +1,7 @@
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect } from "vitest";
 
 import { WORK } from "../../../src/application/desktop/DesktopBuildCommands.js";
 import {
@@ -13,6 +13,7 @@ import type { DesktopApplicationCapture } from "../../../src/domain/desktop/desk
 import {
   BUILD_REQUEST as REQUEST,
   BUILD_TASK as TASK,
+  buildCaptureTest as it,
   buildCaptureFakes,
 } from "../../fixtures/buildCaptureFakes.js";
 import { callOk, startBuildComputer } from "../../fixtures/buildComputerMcp.js";

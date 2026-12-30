@@ -8,6 +8,13 @@ import {
   withVerifierFixture,
 } from "../../scripts/lib/verifier-fixture.mjs";
 
+const expectPrivateDirectory = async (path: string) => {
+  const directory = await stat(path);
+  expect(directory.isDirectory()).toBe(true);
+  // Windows private roots are protected by a native DACL, not POSIX mode bits.
+  if (process.platform !== "win32") expect(directory.mode & 0o077).toBe(0);
+};
+
 const exists = (path: string): Promise<boolean> =>
   access(path).then(
     () => true,
@@ -18,7 +25,7 @@ it("removes a private root only after every registered cleanup confirms, in orde
   const fixture = await VerifierFixture.open({ prefix: "rea-fixture-test-" });
   const order: string[] = [];
   try {
-    expect((await stat(fixture.path)).mode & 0o077).toBe(0);
+    await expectPrivateDirectory(fixture.path);
     fixture.releaseAfter(async () => {
       order.push("client");
       expect(await exists(fixture.path)).toBe(true);
@@ -226,7 +233,7 @@ it("keeps an artifact directory, owned by the verifier and named on stderr", asy
     expect(artifacts.path.startsWith(join(parent.path, "rea-client-"))).toBe(
       true,
     );
-    expect((await stat(artifacts.path)).mode & 0o077).toBe(0);
+    await expectPrivateDirectory(artifacts.path);
     expect(written).toEqual([
       `Keeping verifier artifacts at ${artifacts.path}\n`,
     ]);

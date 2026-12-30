@@ -1,3 +1,8 @@
+import {
+  remainingTestDeadline,
+  TEST_DEADLINE_MS,
+} from "../tests/support/testDeadlines.js";
+
 import { createRequire } from "node:module";
 import { mkdir, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
@@ -186,6 +191,11 @@ const observationsSchema = z.object({
   helperAcquisition: z.boolean(),
 });
 
+// The full client matrix waits for Windows file identity to settle on each write.
+const registrationDeadline =
+  process.platform === "win32"
+    ? TEST_DEADLINE_MS.built
+    : TEST_DEADLINE_MS.source;
 const captureRegistration = async () => {
   const { root } = await createTestWorkspace("rea-cli-registration-matrix-");
   const processes = createTestProcessRegistry();
@@ -198,7 +208,9 @@ const captureRegistration = async () => {
       process.execPath,
       ["--import", "tsx", entry],
       {
-        timeoutMs: 20_000,
+        timeoutMs:
+          remainingTestDeadline(registrationDeadline, 0) ??
+          registrationDeadline,
         env: {
           ...registrationChildEnvironment(home),
           PATH: join(root, "bin") + delimiter + process.env.PATH,
@@ -218,7 +230,7 @@ const captureRegistration = async () => {
 let observed: z.infer<typeof observationsSchema>;
 beforeAll(async () => {
   observed = await captureRegistration();
-}, 30_000);
+}, registrationDeadline);
 
 it("validates named input/output schemas against every registration report", () => {
   const schemas = z

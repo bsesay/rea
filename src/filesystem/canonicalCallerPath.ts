@@ -1,5 +1,6 @@
 import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { HOST_PLATFORM } from "../platform/HostPlatform.js";
 import { absoluteCallerPath } from "./callerPath.js";
 
 /** Resolve existing path components without changing the caller's traversal. */
@@ -35,5 +36,18 @@ export const canonicalCallerPath = async (path: string): Promise<string> => {
       remaining.unshift(basename(current));
       current = dirname(current);
     }
+  }
+};
+
+/** Preserve lstat semantics while distinguishing a missing entry from a blocked parent. */
+export const lstatIfPresent = async (path: string) => {
+  try {
+    return await lstat(path);
+  } catch (cause: unknown) {
+    if (!(cause instanceof Error && "code" in cause && cause.code === "ENOENT"))
+      throw cause;
+    // Windows returns ENOENT even when a file blocks an ancestor.
+    if (HOST_PLATFORM.platform === "win32") await canonicalCallerPath(path);
+    return undefined;
   }
 };

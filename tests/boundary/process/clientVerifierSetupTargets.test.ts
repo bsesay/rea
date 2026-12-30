@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
@@ -68,19 +68,23 @@ registerHooks({resolve(specifier,context,next){if(context.parentURL?.endsWith('/
     const script = fileURLToPath(
       new URL(`../../../scripts/verify-${client}-client.mjs`, import.meta.url),
     );
-    const result = spawnSync(process.execPath, ["--import", hook, script], {
-      encoding: "utf8",
-      timeout: 10_000,
-      env: {
-        ...process.env,
-        STATE: state,
-        CLIENT: client,
-        KIND: kind,
-        TMPDIR: state,
-        TMP: state,
-        TEMP: state,
+    const result = spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(hook).href, script],
+      {
+        encoding: "utf8",
+        timeout: 10_000,
+        env: {
+          ...process.env,
+          STATE: state,
+          CLIENT: client,
+          KIND: kind,
+          TMPDIR: state,
+          TMP: state,
+          TEMP: state,
+        },
       },
-    });
+    );
     expect(result.status).not.toBe(0);
     const advanced = await readFile(join(state, "setup-advanced"), "utf8").then(
       () => true,

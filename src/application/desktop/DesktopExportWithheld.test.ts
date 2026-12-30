@@ -814,7 +814,7 @@ describe("exportDesktopApplication withheld copy destinations", () => {
     expect(inside.result).toBeInstanceOf(Error);
     expect(await exists(directory)).toBe(false);
     await mkdir(directory);
-    await symlink(directory, join(root, "alias"));
+    await symlink(directory, join(root, "alias"), "junction");
     const linked = await exportWithheld({
       withhold: { paths: [SETTINGS] },
       directory,
@@ -822,24 +822,7 @@ describe("exportDesktopApplication withheld copy destinations", () => {
     });
     expect(linked.result).toBeInstanceOf(Error);
     expect(await readdir(directory)).toEqual([]);
-    await mkdir(join(root, "outside"));
-    await symlink(directory, join(root, "outside", "link"));
-    const parentTraversal = await exportWithheld({
-      withhold: { paths: [SETTINGS] },
-      directory,
-      withheldCopy: `${root}/outside/link/../bundle/private`,
-    });
-    expect(parentTraversal.result).toBeInstanceOf(Error);
-    expect(await readdir(directory)).toEqual([]);
-    const unresolved = await exportWithheld({
-      withhold: { paths: [SETTINGS] },
-      directory: join(root, "new-bundle"),
-      withheldCopy: `${root}/missing/../private`,
-    });
-    expect(unresolved.result).toBeInstanceOf(Error);
-    expect(await exists(join(root, "missing"))).toBe(false);
-    expect(await exists(join(root, "new-bundle"))).toBe(false);
-    await symlink(join(root, "absent"), join(root, "dangling"));
+    await symlink(join(root, "absent"), join(root, "dangling"), "junction");
     const dangling = await exportWithheld({
       withhold: { paths: [SETTINGS] },
       directory: join(root, "new-bundle"),
@@ -855,6 +838,33 @@ describe("exportDesktopApplication withheld copy destinations", () => {
     expect(leafLink.result).toBeInstanceOf(Error);
     expect(await readdir(directory)).toEqual([]);
   });
+
+  // Windows collapses ".." before looking up the link or missing parent.
+  it.skipIf(process.platform === "win32")(
+    "refuses withheld copies through a link or missing parent followed by ..",
+    async () => {
+      const root = await createTestTempDirectory("desktop-withheld-parent-");
+      const directory = join(root, "bundle");
+      await mkdir(directory);
+      await mkdir(join(root, "outside"));
+      await symlink(directory, join(root, "outside", "link"), "junction");
+      const parentTraversal = await exportWithheld({
+        withhold: { paths: [SETTINGS] },
+        directory,
+        withheldCopy: `${root}/outside/link/../bundle/private`,
+      });
+      expect(parentTraversal.result).toBeInstanceOf(Error);
+      expect(await readdir(directory)).toEqual([]);
+      const unresolved = await exportWithheld({
+        withhold: { paths: [SETTINGS] },
+        directory: join(root, "new-bundle"),
+        withheldCopy: `${root}/missing/../private`,
+      });
+      expect(unresolved.result).toBeInstanceOf(Error);
+      expect(await exists(join(root, "missing"))).toBe(false);
+      expect(await exists(join(root, "new-bundle"))).toBe(false);
+    },
+  );
 
   it("reports a written copy whose handles cannot be closed, with the export's Evidence", async () => {
     const original = Object.getOwnPropertyDescriptor(

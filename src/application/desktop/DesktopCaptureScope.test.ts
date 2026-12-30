@@ -1,8 +1,14 @@
 import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, onTestFinished } from "vitest";
 
+import * as physicalPaths from "../../filesystem/canonicalCallerPath.js";
+import * as callerPaths from "../../filesystem/callerPath.js";
+import {
+  createPosixTempDirectory,
+  posixFixturePath,
+} from "../../../tests/fixtures/posixTempDirectory.js";
 import { createTestTempDirectory } from "../../../tests/fixtures/temporaryDirectory.js";
 import type { DesktopApplicationInventory } from "../../domain/desktop/desktopCapture.js";
 import { DesktopContentStore } from "../../desktop/DesktopContentStore.js";
@@ -44,26 +50,46 @@ const request = (arguments_: readonly string[]) => ({
   maxEntries: 100,
 });
 
+// Capture compares Linux root prefixes. Preserve the real filesystem lookup
+// while returning the slash-rooted spellings a Linux inventory supplies.
+const linuxRoot = async (prefix: string) => {
+  const root = await createPosixTempDirectory(prefix);
+  if (process.platform !== "win32") return realpath(root);
+  const canonical = physicalPaths.canonicalCallerPath;
+  const physical = vi
+    .spyOn(physicalPaths, "canonicalCallerPath")
+    .mockImplementation(async (path) =>
+      posixFixturePath(await canonical(path)),
+    );
+  const absolute = callerPaths.absoluteCallerPath;
+  const named = vi
+    .spyOn(callerPaths, "absoluteCallerPath")
+    .mockImplementation((path) => absolute(path, { platform: "linux" }));
+  onTestFinished(() => {
+    physical.mockRestore();
+    named.mockRestore();
+  });
+  return root;
+};
+
 describe("captureScope", () => {
   it("keeps / and directories containing the home directory out of the walked and content roots", async () => {
-    const root = await realpath(
-      await createTestTempDirectory("desktop-scope-"),
-    );
-    const home = join(root, "home/ada");
-    const outside = join(root, "data/books.gnucash");
+    const root = await linuxRoot("desktop-scope-");
+    const home = posix.join(root, "home/ada");
+    const outside = posix.join(root, "data/books.gnucash");
     await mkdir(home, { recursive: true });
-    await mkdir(dirname(outside), { recursive: true });
+    await mkdir(posix.dirname(outside), { recursive: true });
     await writeFile(outside, "");
 
     const { scope, broadArguments } = await captureScope(
-      request(["/", home, dirname(home), outside, "--new-window"]),
+      request(["/", home, posix.dirname(home), outside, "--new-window"]),
       inventory(),
       home,
-      join(root, "out"),
+      posix.join(root, "out"),
     );
 
     const logs = [`${outside}-wal`, `${outside}-journal`];
-    expect(broadArguments).toEqual(["/", home, dirname(home)]);
+    expect(broadArguments).toEqual(["/", home, posix.dirname(home)]);
     expect(scope.contentRoots).toEqual([outside, ...logs]);
     expect(scope.roots).toEqual([home, outside, ...logs]);
   });
@@ -120,10 +146,13 @@ describe("captureScope", () => {
     const score = join(home, "Documents/song.mscz");
     await mkdir(settings, { recursive: true });
     await mkdir(dirname(linked));
-    await symlink(settings, linked);
+    await symlink(settings, linked, "junction");
 
     const { scope, selectedPaths } = await captureScope(
-      { ...request([`${linked}/MuseScore3.ini`]), statePaths: [linked, score] },
+      {
+        ...request([join(linked, "MuseScore3.ini")]),
+        statePaths: [linked, score],
+      },
       inventory(),
       home,
       join(root, "out"),
@@ -133,8 +162,8 @@ describe("captureScope", () => {
       { path: linked, physical: settings, kind: "directory" },
       { path: score, physical: score, kind: "file" },
       {
-        path: `${linked}/MuseScore3.ini`,
-        physical: `${settings}/MuseScore3.ini`,
+        path: join(linked, "MuseScore3.ini"),
+        physical: join(settings, "MuseScore3.ini"),
         kind: "file",
       },
     ]);
@@ -144,48 +173,53 @@ describe("captureScope", () => {
     expect(scope.contentRoots).not.toContain(linked);
   });
 
-  it("follows a selected symlink before its parent segment for capture and exclusion", async () => {
-    const root = await realpath(
-      await createTestTempDirectory("desktop-scope-parent-"),
-    );
-    const home = join(root, "home");
-    await mkdir(home);
-    await mkdir(join(root, "physical", "child"), { recursive: true });
-    await mkdir(join(root, "named"));
-    await symlink(join(root, "physical", "child"), join(root, "named", "link"));
-    await writeFile(join(root, "physical", "selected"), "selected");
-    await writeFile(join(root, "named", "selected"), "decoy");
-    const selected = `${root}/named/link/../selected`;
-    const { scope, selectedPaths } = await captureScope(
-      { ...request([]), statePaths: [selected], excludes: [selected] },
-      inventory(),
-      home,
-      join(root, "out"),
-    );
-    expect(selectedPaths).toEqual([
-      {
-        path: selected,
-        physical: join(root, "physical", "selected"),
-        kind: "file",
-      },
-    ]);
-    expect(scope.contentRoots).toContain(join(root, "physical", "selected"));
-    expect(scope.excluded).toContain(join(root, "physical", "selected"));
-    expect(scope.excluded).not.toContain(join(root, "named", "selected"));
-  });
+  // Windows collapses ".." before resolving the directory link.
+  it.skipIf(process.platform === "win32")(
+    "follows a selected symlink before its parent segment for capture and exclusion",
+    async () => {
+      const root = await realpath(
+        await createTestTempDirectory("desktop-scope-parent-"),
+      );
+      const home = join(root, "home");
+      await mkdir(home);
+      await mkdir(join(root, "physical", "child"), { recursive: true });
+      await mkdir(join(root, "named"));
+      await symlink(
+        join(root, "physical", "child"),
+        join(root, "named", "link"),
+      );
+      await writeFile(join(root, "physical", "selected"), "selected");
+      await writeFile(join(root, "named", "selected"), "decoy");
+      const selected = `${root}/named/link/../selected`;
+      const { scope, selectedPaths } = await captureScope(
+        { ...request([]), statePaths: [selected], excludes: [selected] },
+        inventory(),
+        home,
+        join(root, "out"),
+      );
+      expect(selectedPaths).toEqual([
+        {
+          path: selected,
+          physical: join(root, "physical", "selected"),
+          kind: "file",
+        },
+      ]);
+      expect(scope.contentRoots).toContain(join(root, "physical", "selected"));
+      expect(scope.excluded).toContain(join(root, "physical", "selected"));
+      expect(scope.excluded).not.toContain(join(root, "named", "selected"));
+    },
+  );
 });
 
 it("keeps discovered state directories whose physical path cannot be established", async () => {
-  const root = await realpath(
-    await createTestTempDirectory("desktop-scope-unknown-"),
-  );
-  const home = join(root, "home");
-  const dangling = join(home, ".config/notes-link");
-  const file = join(root, "outside/not-a-directory");
-  const throughFile = join(file, "child");
-  await mkdir(dirname(dangling), { recursive: true });
-  await symlink(join(home, "missing-notes"), dangling);
-  await mkdir(dirname(file), { recursive: true });
+  const root = await linuxRoot("desktop-scope-unknown-");
+  const home = posix.join(root, "home");
+  const dangling = posix.join(home, ".config/notes-link");
+  const file = posix.join(root, "outside/not-a-directory");
+  const throughFile = posix.join(file, "child");
+  await mkdir(posix.dirname(dangling), { recursive: true });
+  await symlink(posix.join(home, "missing-notes"), dangling, "junction");
+  await mkdir(posix.dirname(file), { recursive: true });
   await writeFile(file, "not a directory");
   const { scope } = await captureScope(
     request([]),
@@ -200,7 +234,7 @@ it("keeps discovered state directories whose physical path cannot be established
       ],
     }),
     home,
-    join(root, "out"),
+    posix.join(root, "out"),
   );
   expect(scope.stateDirectories).toEqual([dangling, throughFile]);
   expect(scope.contentRoots).toEqual([dangling, throughFile]);

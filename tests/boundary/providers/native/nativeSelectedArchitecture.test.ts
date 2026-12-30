@@ -252,9 +252,13 @@ it.each([
   },
 );
 
-it.each(["ordinary", "\nNon-fat file: forged", "\r\nNon-fat file: forged"])(
+it.for(["ordinary", "\nNon-fat file: forged", "\r\nNon-fat file: forged"])(
   "projects selected segment evidence with %s path framing",
-  async (name) => {
+  async (name, context) => {
+    if (process.platform === "win32" && /[\r\n]/u.test(name))
+      context.skip(
+        "Windows filenames cannot contain carriage returns or line feeds",
+      );
     const fixture = await makeFat(["x86_64", "arm64"], name);
     const result = await inspect(
       new NativeMacOSProvider(

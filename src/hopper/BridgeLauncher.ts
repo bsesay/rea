@@ -588,7 +588,7 @@ export class HopperApplicationLauncher implements BridgeLauncher {
     ownsProcessLifetime: boolean,
     loadedPath: string,
   ): Promise<Result<string, HopperStartError>> {
-    const bootstrapPath = `${session.directory}/bootstrap.py`;
+    const bootstrapPath = join(session.directory, "bootstrap.py");
     try {
       await writeFile(
         bootstrapPath,

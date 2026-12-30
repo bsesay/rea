@@ -52,7 +52,7 @@ import {
 import { PwntoolsLayoutProvider } from "../../../src/native/pwntools/PwntoolsLayoutProvider.js";
 import { PrivateRuntimeRoot } from "../../../src/process/PrivateRuntimeRoot.js";
 import { prepareProcessOwnershipInspection } from "../../../src/process/ProcessOwnershipObservation.js";
-import { spawnOwnedProviderProcess } from "../../../src/process/ProviderProcess.js";
+import { spawnNodeWorker } from "../../fixtures/nodeProviderProcess.js";
 import { binaryLayoutFixture } from "../../fixtures/binaryDiagnostics/layout.js";
 import { PwntoolsDecoder } from "../../../src/native/pwntools/PwntoolsDecoder.js";
 import { PWNTOOLS_PROVIDER_IDENTITY } from "../../../src/native/pwntools/PwntoolsProviderIdentity.js";
@@ -204,7 +204,7 @@ it("retains admitted layout through reply close failure and cancellation, then r
       const request = JSON.parse(
         await readFile(join(runtime.path, "request.json"), "utf8"),
       ) as { reply_path: string };
-      return spawnOwnedProviderProcess({
+      return spawnNodeWorker({
         ...spawn,
         arguments: [
           "-e",
@@ -324,7 +324,7 @@ it.each([
                 value: payload,
               }
             : { ok: true, value: recordedCrashDebuggerFixture() };
-        return spawnOwnedProviderProcess({
+        return spawnNodeWorker({
           ...spawn,
           arguments: [
             "-e",

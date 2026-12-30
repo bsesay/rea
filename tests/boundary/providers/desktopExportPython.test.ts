@@ -1,3 +1,4 @@
+import { pythonCommand } from "../../fixtures/pythonCommand.js";
 import {
   DESKTOP_VIEW_DEFAULTS,
   desktopViewPolicy,
@@ -45,7 +46,7 @@ const execPython = async (
   const codeIndex = args.indexOf("-c");
   await writeFile(script, args[codeIndex + 1]!, "utf8");
   return execFileSync(
-    process.platform === "win32" ? "python" : "python3",
+    pythonCommand,
     [
       "-X",
       "utf8",
@@ -202,21 +203,27 @@ it("respells the captured home in UTF-16 seeds with a byte-order mark, keeping t
   ]);
 });
 
-it("seeds each file the bundle lists in SEED_MODES with that mode, as a lock whose app checks it stays 0600", async () => {
-  const root = await createTestTempDirectory("desktop-seed-modes-");
-  await mkdir(join(root, "seed", ".config", "notes"), { recursive: true });
-  await writeFile(
-    join(root, "seed", ".config", "notes", "secret.ini"),
-    "[s]\n",
-  );
-  await writeFile(join(root, "seed", "run.sh"), "#!/bin/sh\n");
-  const work = "work.txt";
-  const home = join(root, "home");
-  await writeFile(join(root, "seed", work), utf16("/home/ada/project\n", "be"));
-  const imports = PYTHON_IMPORTS.split("\n")
-    .filter((line) => !line.includes("agentenv_protocol"))
-    .join("\n");
-  const program = `${imports}
+// Seed modes and aliases require Unix file modes and symbolic links.
+it.skipIf(process.platform === "win32")(
+  "seeds each file the bundle lists in SEED_MODES with that mode, as a lock whose app checks it stays 0600",
+  async () => {
+    const root = await createTestTempDirectory("desktop-seed-modes-");
+    await mkdir(join(root, "seed", ".config", "notes"), { recursive: true });
+    await writeFile(
+      join(root, "seed", ".config", "notes", "secret.ini"),
+      "[s]\n",
+    );
+    await writeFile(join(root, "seed", "run.sh"), "#!/bin/sh\n");
+    const work = "work.txt";
+    const home = join(root, "home");
+    await writeFile(
+      join(root, "seed", work),
+      utf16("/home/ada/project\n", "be"),
+    );
+    const imports = PYTHON_IMPORTS.split("\n")
+      .filter((line) => !line.includes("agentenv_protocol"))
+      .join("\n");
+    const program = `${imports}
 SEED_HOME = "/home/ada"
 TEXT_SEEDS = frozenset(["work.txt"])
 SEED_MODES = {".config/notes/secret.ini": 0o600, "run.sh": 0o755}
@@ -225,17 +232,20 @@ ${PYTHON_HELPERS}
 _seed_home(Path(sys.argv[2]))
 `;
 
-  execFileSync("python3", ["-I", "-B", "-c", program, root, home]);
+    await execPython(["-I", "-B", "-c", program, root, home], {
+      encoding: "utf8",
+    });
 
-  const mode = async (path: string) =>
-    (await stat(join(root, "home", path))).mode & 0o777;
-  expect(await mode(".config/notes/secret.ini")).toBe(0o600);
-  expect(await mode("run.sh")).toBe(0o755);
-  const restored = await readFile(join(home, work));
-  expect(restored.equals(utf16(`${home}/project\n`, "be"))).toBe(true);
-});
+    const mode = async (path: string) =>
+      (await stat(join(root, "home", path))).mode & 0o777;
+    expect(await mode(".config/notes/secret.ini")).toBe(0o600);
+    expect(await mode("run.sh")).toBe(0o755);
+    const restored = await readFile(join(home, work));
+    expect(restored.equals(utf16(`${home}/project\n`, "be"))).toBe(true);
+  },
+);
 
-it.each([true, false])(
+it.skipIf(process.platform === "win32").each([true, false])(
   "restores nested selected aliases in either selection order (%s)",
   async (childFirst) => {
     const root = await createTestTempDirectory("desktop-nested-alias-");
@@ -262,114 +272,122 @@ _ensure_state_aliases(home)
   },
 );
 
-it("creates a legacy parent alias when a child alias proves it is a directory", async () => {
-  const root = await createTestTempDirectory("desktop-legacy-parent-alias-");
-  const home = join(root, "home");
-  await mkdir(join(home, ".config", "notes"), { recursive: true });
-  await writeFile(join(home, ".config", "notes", "profile.ini"), "profile");
-  const imports = PYTHON_IMPORTS.split("\n")
-    .filter((line) => !line.includes("agentenv_protocol"))
-    .join("\n");
-  const program = `${imports}
+it.skipIf(process.platform === "win32")(
+  "creates a legacy parent alias when a child alias proves it is a directory",
+  async () => {
+    const root = await createTestTempDirectory("desktop-legacy-parent-alias-");
+    const home = join(root, "home");
+    await mkdir(join(home, ".config", "notes"), { recursive: true });
+    await writeFile(join(home, ".config", "notes", "profile.ini"), "profile");
+    const imports = PYTHON_IMPORTS.split("\n")
+      .filter((line) => !line.includes("agentenv_protocol"))
+      .join("\n");
+    const program = `${imports}
 STATE_ALIASES = [("settings", ".local/share/notes", "unknown"), ("settings/profile", ".config/notes", "directory")]
 ${PYTHON_HELPERS}
 home = Path(sys.argv[1])
 _ensure_state_aliases(home)
 `;
-  await execPython(["-I", "-B", "-c", program, home], { encoding: "utf8" });
-  expect(
-    await readFile(join(home, "settings", "profile", "profile.ini"), "utf8"),
-  ).toBe("profile");
-  expect(
-    (await stat(join(home, ".local", "share", "notes"))).isDirectory(),
-  ).toBe(true);
-});
+    await execPython(["-I", "-B", "-c", program, home], { encoding: "utf8" });
+    expect(
+      await readFile(join(home, "settings", "profile", "profile.ini"), "utf8"),
+    ).toBe("profile");
+    expect(
+      (await stat(join(home, ".local", "share", "notes"))).isDirectory(),
+    ).toBe(true);
+  },
+);
 
-it("restores a selected alias to an existing settings file", async () => {
-  const root = await createTestTempDirectory("desktop-file-alias-");
-  const home = join(root, "home");
-  await mkdir(join(home, ".config"), { recursive: true });
-  await writeFile(join(home, ".config", "tellicorc"), "saved");
-  const imports = PYTHON_IMPORTS.split("\n")
-    .filter((line) => !line.includes("agentenv_protocol"))
-    .join("\n");
-  const program = `${imports}
+it.skipIf(process.platform === "win32")(
+  "restores a selected alias to an existing settings file",
+  async () => {
+    const root = await createTestTempDirectory("desktop-file-alias-");
+    const home = join(root, "home");
+    await mkdir(join(home, ".config"), { recursive: true });
+    await writeFile(join(home, ".config", "tellicorc"), "saved");
+    const imports = PYTHON_IMPORTS.split("\n")
+      .filter((line) => !line.includes("agentenv_protocol"))
+      .join("\n");
+    const program = `${imports}
 STATE_ALIASES = [("settings", ".config/tellicorc", "file")]
 ${PYTHON_HELPERS}
 home = Path(sys.argv[1])
 _ensure_state_aliases(home)
 _ensure_state_aliases(home)
 `;
-  await execPython(["-I", "-B", "-c", program, home], { encoding: "utf8" });
-  expect(await readFile(join(home, "settings"), "utf8")).toBe("saved");
+    await execPython(["-I", "-B", "-c", program, home], { encoding: "utf8" });
+    expect(await readFile(join(home, "settings"), "utf8")).toBe("saved");
 
-  const absent = join(root, "absent");
-  await mkdir(join(absent, ".config"), { recursive: true });
-  const absentProgram = `${imports}
+    const absent = join(root, "absent");
+    await mkdir(join(absent, ".config"), { recursive: true });
+    const absentProgram = `${imports}
 STATE_ALIASES = [("settings", ".config/tellicorc", "file")]
 ${PYTHON_HELPERS}
 home = Path(sys.argv[1])
 _ensure_state_aliases(home)
 `;
-  await execPython(["-I", "-B", "-c", absentProgram, absent], {
-    encoding: "utf8",
-  });
-  await writeFile(join(absent, "settings"), "created");
-  expect(await readFile(join(absent, ".config", "tellicorc"), "utf8")).toBe(
-    "created",
-  );
-  expect((await stat(join(absent, ".config", "tellicorc"))).isFile()).toBe(
-    true,
-  );
-  const bare = join(root, "bare");
-  await mkdir(bare);
-  await execPython(["-I", "-B", "-c", absentProgram, bare], {
-    encoding: "utf8",
-  });
-  await writeFile(join(bare, "settings"), "created");
-  expect(await readFile(join(bare, ".config", "tellicorc"), "utf8")).toBe(
-    "created",
-  );
+    await execPython(["-I", "-B", "-c", absentProgram, absent], {
+      encoding: "utf8",
+    });
+    await writeFile(join(absent, "settings"), "created");
+    expect(await readFile(join(absent, ".config", "tellicorc"), "utf8")).toBe(
+      "created",
+    );
+    expect((await stat(join(absent, ".config", "tellicorc"))).isFile()).toBe(
+      true,
+    );
+    const bare = join(root, "bare");
+    await mkdir(bare);
+    await execPython(["-I", "-B", "-c", absentProgram, bare], {
+      encoding: "utf8",
+    });
+    await writeFile(join(bare, "settings"), "created");
+    expect(await readFile(join(bare, ".config", "tellicorc"), "utf8")).toBe(
+      "created",
+    );
 
-  const legacy = join(root, "legacy");
-  await mkdir(join(legacy, ".config"), { recursive: true });
-  const legacyProgram = `${imports}
+    const legacy = join(root, "legacy");
+    await mkdir(join(legacy, ".config"), { recursive: true });
+    const legacyProgram = `${imports}
 STATE_ALIASES = [("settings", ".config/tellicorc", "unknown")]
 ${PYTHON_HELPERS}
 home = Path(sys.argv[1])
 _ensure_state_aliases(home)
 `;
-  await execPython(["-I", "-B", "-c", legacyProgram, legacy], {
-    encoding: "utf8",
-  });
-  await writeFile(join(legacy, "settings"), "legacy");
-  expect(await readFile(join(legacy, ".config", "tellicorc"), "utf8")).toBe(
-    "legacy",
-  );
-  expect((await stat(join(legacy, ".config", "tellicorc"))).isFile()).toBe(
-    true,
-  );
-});
+    await execPython(["-I", "-B", "-c", legacyProgram, legacy], {
+      encoding: "utf8",
+    });
+    await writeFile(join(legacy, "settings"), "legacy");
+    expect(await readFile(join(legacy, ".config", "tellicorc"), "utf8")).toBe(
+      "legacy",
+    );
+    expect((await stat(join(legacy, ".config", "tellicorc"))).isFile()).toBe(
+      true,
+    );
+  },
+);
 
-it("restores a selected settings alias without replacing an existing path", async () => {
-  const root = await createTestTempDirectory("desktop-state-alias-");
-  const home = join(root, "home");
-  await mkdir(join(root, "seed", ".config", "notes"), { recursive: true });
-  await writeFile(
-    join(root, "seed", ".config", "notes", "settings.ini"),
-    "saved",
-  );
-  await mkdir(join(root, "seed", ".config", "notes", "profiles", "work"), {
-    recursive: true,
-  });
-  await writeFile(
-    join(root, "seed", ".config", "notes", "profiles", "work", "profile.ini"),
-    "profile",
-  );
-  const imports = PYTHON_IMPORTS.split("\n")
-    .filter((line) => !line.includes("agentenv_protocol"))
-    .join("\n");
-  const program = `${imports}
+it.skipIf(process.platform === "win32")(
+  "restores a selected settings alias without replacing an existing path",
+  async () => {
+    const root = await createTestTempDirectory("desktop-state-alias-");
+    const home = join(root, "home");
+    await mkdir(join(root, "seed", ".config", "notes"), { recursive: true });
+    await writeFile(
+      join(root, "seed", ".config", "notes", "settings.ini"),
+      "saved",
+    );
+    await mkdir(join(root, "seed", ".config", "notes", "profiles", "work"), {
+      recursive: true,
+    });
+    await writeFile(
+      join(root, "seed", ".config", "notes", "profiles", "work", "profile.ini"),
+      "profile",
+    );
+    const imports = PYTHON_IMPORTS.split("\n")
+      .filter((line) => !line.includes("agentenv_protocol"))
+      .join("\n");
+    const program = `${imports}
 SEED_HOME = "/home/ada"
 TEXT_SEEDS = frozenset()
 SEED_MODES = {}
@@ -381,61 +399,72 @@ _seed_home(home)
 _ensure_state_aliases(home)
 _ensure_state_aliases(home)
 `;
-  await execPython(
-    ["-I", "-B", "-c", program, root, home, JSON.stringify("directory")],
-    { encoding: "utf8" },
-  );
-  expect(await readFile(join(home, "settings", "settings.ini"), "utf8")).toBe(
-    "saved",
-  );
-  expect(
-    await readFile(
-      join(home, "settings", "profiles", "work", "profile.ini"),
-      "utf8",
-    ),
-  ).toBe("profile");
-  const other = join(root, "other-home");
-  await mkdir(other);
-  await writeFile(join(other, "settings"), "preserve");
-  await expect(
-    execPython(
-      ["-I", "-B", "-c", program, root, other, JSON.stringify("directory")],
+    await execPython(
+      ["-I", "-B", "-c", program, root, home, JSON.stringify("directory")],
+      { encoding: "utf8" },
+    );
+    expect(await readFile(join(home, "settings", "settings.ini"), "utf8")).toBe(
+      "saved",
+    );
+    expect(
+      await readFile(
+        join(home, "settings", "profiles", "work", "profile.ini"),
+        "utf8",
+      ),
+    ).toBe("profile");
+    const other = join(root, "other-home");
+    await mkdir(other);
+    await writeFile(join(other, "settings"), "preserve");
+    await expect(
+      execPython(
+        ["-I", "-B", "-c", program, root, other, JSON.stringify("directory")],
+        {
+          encoding: "utf8",
+          stdio: "pipe",
+        },
+      ),
+    ).rejects.toThrow();
+    expect(await readFile(join(other, "settings"), "utf8")).toBe("preserve");
+
+    const empty = join(root, "empty-home");
+    await mkdir(empty);
+    const emptySeed = join(root, "empty-seed");
+    await mkdir(emptySeed);
+    await execPython(
+      [
+        "-I",
+        "-B",
+        "-c",
+        program,
+        emptySeed,
+        empty,
+        JSON.stringify("directory"),
+      ],
       {
         encoding: "utf8",
-        stdio: "pipe",
       },
-    ),
-  ).rejects.toThrow();
-  expect(await readFile(join(other, "settings"), "utf8")).toBe("preserve");
+    );
+    await writeFile(join(empty, "settings", "new.ini"), "new settings");
+    expect(
+      await readFile(join(empty, ".config", "notes", "new.ini"), "utf8"),
+    ).toBe("new settings");
 
-  const empty = join(root, "empty-home");
-  await mkdir(empty);
-  const emptySeed = join(root, "empty-seed");
-  await mkdir(emptySeed);
-  await execPython(
-    ["-I", "-B", "-c", program, emptySeed, empty, JSON.stringify("directory")],
-    {
+    // An older capture does not establish the missing target's kind.
+    const unknown = join(root, "unknown-home");
+    await mkdir(unknown);
+    await execPython(["-I", "-B", "-c", program, emptySeed, unknown, "null"], {
       encoding: "utf8",
-    },
-  );
-  await writeFile(join(empty, "settings", "new.ini"), "new settings");
-  expect(
-    await readFile(join(empty, ".config", "notes", "new.ini"), "utf8"),
-  ).toBe("new settings");
-
-  // An older capture does not establish the missing target's kind.
-  const unknown = join(root, "unknown-home");
-  await mkdir(unknown);
-  await execPython(["-I", "-B", "-c", program, emptySeed, unknown, "null"], {
-    encoding: "utf8",
-  });
-  expect(await readlink(join(unknown, "settings"))).toBe(
-    join(unknown, ".config", "notes"),
-  );
-  await expect(stat(join(unknown, ".config", "notes"))).rejects.toMatchObject({
-    code: "ENOENT",
-  });
-});
+    });
+    expect(await readlink(join(unknown, "settings"))).toBe(
+      join(unknown, ".config", "notes"),
+    );
+    await expect(stat(join(unknown, ".config", "notes"))).rejects.toMatchObject(
+      {
+        code: "ENOENT",
+      },
+    );
+  },
+);
 
 /** A stand-in xprop answering the root window list and each window's class and state from a table. */
 const fakeXprop = async (windows: Record<string, string>) => {
@@ -471,12 +500,24 @@ const taskbarWindow = async (
         "-B",
         "-c",
         `${imports}\nfrom pathlib import PurePosixPath
-SEED_HOME = "/home/ada"\n${PYTHON_HELPERS}\nprint(_taskbar_window(sys.argv[1]))`,
+SEED_HOME = "/home/ada"\n${PYTHON_HELPERS}\n
+# Windows cannot execute a shebang directly. Launch the same xprop stand-in with Python.
+if sys.platform == "win32":
+    run = subprocess.run
+    def run_xprop(argv, **kwargs):
+        assert argv[0] == "xprop"
+        return run([sys.executable, sys.argv[2], *argv[1:]], **kwargs)
+    subprocess.run = run_xprop
+print(_taskbar_window(sys.argv[1]))`,
         windowClass,
+        join(bin, "xprop"),
       ],
       {
         encoding: "utf8",
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+        env:
+          process.platform === "win32"
+            ? process.env
+            : { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
       },
     )
   ).trim();
@@ -935,7 +976,7 @@ it("agrees on keyfile whitespace in both state readers", async () => {
 
 const hasPydantic2 =
   spawnSync(
-    process.platform === "win32" ? "python" : "python3",
+    pythonCommand,
     [
       "-I",
       "-c",

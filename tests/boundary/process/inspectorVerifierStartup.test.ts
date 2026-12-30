@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "vitest";
@@ -45,6 +46,15 @@ process.stderr.write("REA_STARTUP_READY\\n");
   child.stderr.on("data", (chunk) => {
     if (chunk.toString().includes("REA_STARTUP_READY")) acknowledgeReady();
   });
+  // Windows terminates the child without invoking its SIGTERM handler.
+  if (process.platform === "win32") {
+    const kill = child.kill.bind(child);
+    child.kill = (signal) => {
+      const sent = kill(signal);
+      if (sent) writeFileSync(${JSON.stringify(stopped)}, signal);
+      return sent;
+    };
+  }
   children.push(child);
   writeFileSync(${JSON.stringify(marker)}, String(child.pid));
   return child;
@@ -59,7 +69,11 @@ globalThis.setTimeout = (callback, delay, ...args) =>
     );
     const result = await processes.run(
       process.execPath,
-      ["--import", preload, "scripts/verify/inspector/runtime-observation.mjs"],
+      [
+        "--import",
+        pathToFileURL(preload).href,
+        "scripts/verify/inspector/runtime-observation.mjs",
+      ],
       { timeoutMs: 5_000, env: process.env },
     );
     expect(result.exitCode).toBe(1);

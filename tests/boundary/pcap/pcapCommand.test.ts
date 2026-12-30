@@ -15,6 +15,7 @@ import { runPcapCommand } from "../../../src/pcap/PcapCommand.js";
 import { Deadline } from "../../../src/domain/deadline.js";
 import * as ownership from "../../../src/process/ProcessOwnershipObservation.js";
 import { cleanupOwnedProcessGroup } from "../../../src/process/ProcessOwnership.js";
+import { spawnNodeWorker } from "../../fixtures/nodeProviderProcess.js";
 import { spawnOwnedProviderProcess } from "../../../src/process/ProviderProcess.js";
 import type { ProviderProcessSupervisor } from "../../../src/process/ProviderProcess.js";
 import {
@@ -81,7 +82,7 @@ it("preserves a failed producer when cancellation arrives during its final clean
     environment: {},
     signal: controller.signal,
     launcher: async (spawn) => {
-      const launched = await spawnOwnedProviderProcess(spawn);
+      const launched = await spawnNodeWorker(spawn);
       const cleanup =
         launched.cleanup ??
         (() => cleanupOwnedProcessGroup(launched.ownership));
@@ -136,7 +137,7 @@ it.each([
       environment: {},
       signal: controller.signal,
       launcher: async (spawn) => {
-        const launched = await spawnOwnedProviderProcess(spawn);
+        const launched = await spawnNodeWorker(spawn);
         onTestFinished(() => stopTestChild(launched.process));
         launched.process.stdout?.once("data", () => controller.abort(reason));
         return launched;
@@ -231,7 +232,7 @@ it("returns complete stdout while retaining unresolved process cleanup", async (
     environment: {},
     signal: undefined,
     launcher: async (spawn) => {
-      const launched = await spawnOwnedProviderProcess(spawn);
+      const launched = await spawnNodeWorker(spawn);
       const cleanup =
         launched.cleanup ??
         (() => cleanupOwnedProcessGroup(launched.ownership));

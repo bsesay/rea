@@ -195,7 +195,9 @@ it("promotes only complete production cleanup-only Evidence after CLI cleanup re
     stop: vi.fn(async () => ({ status: "verified-cleanup" as const })),
   } as unknown as ProviderProcessSupervisor;
   const service = new CoreReverseEngineeringService({
-    commands: createReverseEngineeringCommandPort({}),
+    commands: createReverseEngineeringCommandPort({
+      REA_OBJDUMP_COMMAND: process.execPath,
+    }),
     processes: {
       lookup: findsNoExecutable,
       runOwned: vi.fn(async () => {
@@ -263,7 +265,9 @@ it("preserves an operation timeout and unknown partial Evidence after cleanup re
     stop: vi.fn(async () => ({ status: "verified-cleanup" as const })),
   } as unknown as ProviderProcessSupervisor;
   const service = new CoreReverseEngineeringService({
-    commands: createReverseEngineeringCommandPort({}),
+    commands: createReverseEngineeringCommandPort({
+      REA_OBJDUMP_COMMAND: process.execPath,
+    }),
     processes: {
       lookup: findsNoExecutable,
       runOwned: vi.fn(async () => {

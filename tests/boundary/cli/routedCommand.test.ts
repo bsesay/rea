@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { cliCommand } from "../../../src/cli/commandRegistry.js";
 import { createCommandCli } from "../../support/cli/commandCli.js";
 import { z } from "zod";
@@ -90,13 +91,13 @@ const harness = () => {
 
 it("gives the chosen route its CLI-only defaults after routing without them", async () => {
   const { calls, invoke } = harness();
-  await invoke("/x/app.asar");
-  await invoke("/x/program");
+  await invoke(resolve("x", "app.asar"));
+  await invoke(resolve("x", "program"));
   expect(calls).toEqual([
     {
       route: "archive",
       cliOptions: { report: "text" },
-      input: { input_path: "/x/app.asar" },
+      input: { input_path: resolve("x", "app.asar") },
     },
     { route: "program", cliOptions: {}, input: {} },
   ]);
@@ -104,7 +105,7 @@ it("gives the chosen route its CLI-only defaults after routing without them", as
 
 it("refuses an option the chosen route does not own by its CLI key", async () => {
   const { calls, invoke } = harness();
-  const refused = await invoke("/x/program", { report: "json" });
+  const refused = await invoke(resolve("x", "program"), { report: "json" });
   expect(calls).toEqual([]);
   expect(refused).toMatchObject({
     code: "invalid_request",
@@ -135,7 +136,7 @@ it("advertises each option's default without supplying it to routing", async () 
   });
   expect(schema.properties.mode).not.toHaveProperty("description");
   // A given option routes the input even when it spells the default.
-  const refused = await invoke("/x/program", { report: "text" });
+  const refused = await invoke(resolve("x", "program"), { report: "text" });
   expect(calls).toEqual([]);
   expect(refused).toMatchObject({
     code: "invalid_request",

@@ -319,7 +319,7 @@ it("returns a typed failure if difficulty preflight encounters an I/O error", as
 });
 
 it.each([
-  ["tasks/add-eggs.json", 1, false],
+  [join("tasks", "add-eggs.json"), 1, false],
   ["difficulty.json", 1, false],
   ["README.md", 2, true],
 ] as const)(
@@ -386,7 +386,7 @@ it("keeps an input read failure primary when cancellation also arrives during cl
   const work = new DesktopBuildOwnedWork();
   const controller = new AbortController();
   const reader: HostFileReader = async (path, ...rest) => {
-    if (!path.endsWith("tasks/add-eggs.json"))
+    if (!path.endsWith(join("tasks", "add-eggs.json")))
       return hostFiles.readHostFile(path, ...rest);
     controller.abort(new Error("cancel"));
     throw hostFiles.hostReadFailure(

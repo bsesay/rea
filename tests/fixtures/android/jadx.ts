@@ -126,11 +126,14 @@ export const createJadxProtocolFixture = async (
       if (mode === "cleanup-failure" || cleanupFailure !== undefined) {
         // Supervise from launch: a supervisor attached after the child closed
         // never observes that close and waits out the output-close grace.
+        const cleanup =
+          spawned.cleanup ??
+          (() => cleanupOwnedProcessGroup(spawned.ownership));
         const supervisor = new ProviderProcessSupervisor(
           {
             ...spawned,
             ownsProcessLifetime: true,
-            cleanup: () => cleanupOwnedProcessGroup(spawned.ownership),
+            cleanup,
           },
           { captureStdout: false, maxDiagnosticBytes: 0 },
         );
@@ -159,7 +162,7 @@ export const createJadxProtocolFixture = async (
                   cleaned: false,
                   reason: "injected ownership verification failure",
                 }
-              : cleanupOwnedProcessGroup(spawned.ownership),
+              : cleanup(),
         };
       }
       return spawned;

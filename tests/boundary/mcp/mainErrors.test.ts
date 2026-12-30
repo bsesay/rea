@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../support/testWait.js";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -87,7 +88,7 @@ describe("MCP runtime errors", () => {
     const child = spawnSync(
       process.execPath,
       ["--input-type=module", "--eval", script],
-      { cwd: process.cwd(), encoding: "utf8", timeout: 5_000 },
+      { cwd: process.cwd(), encoding: "utf8", timeout: testWaitDeadline() },
     );
 
     expect(child.error).toBeUndefined();

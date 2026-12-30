@@ -1,7 +1,7 @@
 import { IDA_COMPATIBILITY_PROFILES } from "./IdaConfiguration.js";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   createIdaTarget,
   RecordingIdaMcp,
@@ -210,6 +210,11 @@ describe("native IDA attached protocol", () => {
 describe("IDA selected registration factories", () => {
   it("retains every concurrently resolved registration factory without eviction", async () => {
     const { root, target } = await fixture();
+    // Exercise all forty bindings without forty full Windows settle windows.
+    vi.stubEnv("REA_WINDOWS_CHANGE_TIME_SETTLE_MAX_POLLS", "1");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const path = join(root, "many-registrations.json");
     const config = parseConfig({ REA_IDA_MCP_CONFIG: path });
     if (!config.ok) throw config.error;

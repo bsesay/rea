@@ -64,9 +64,13 @@ cliTest.for(["ancestor", "selected-root"] as const)(
     expect(doctor.exitCode, doctor.stderr).toBe(1);
     expect(doctor.json).toMatchObject({
       healthy: false,
-      identity: { skill: { state: "unmanaged" } },
+      identity: {
+        skill: {
+          state: "unmanaged",
+          issues: [{ path: selected, kind: "not_directory" }],
+        },
+      },
     });
-    expect(doctor.stdout).toContain(selected);
 
     const saved = `${blocker}.saved`;
     await rename(blocker, saved);

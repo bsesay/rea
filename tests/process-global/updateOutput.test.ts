@@ -1,7 +1,7 @@
 import { ProviderProcessSupervisor } from "../../src/process/ProviderProcess.js";
 import { systemUpdateHost } from "../../src/application/UpdateRuntime.js";
 import { UpdateCommandRunner } from "../../src/application/UpdateCommandRunner.js";
-import { spawn, type ChildProcess } from "node:child_process";
+import childProcess, { type ChildProcess } from "node:child_process";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { Writable } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,6 +10,13 @@ import { awaitAcknowledgement } from "../fixtures/lifecycleAcknowledgement.js";
 const UPDATE_COMMAND_OUTPUT_BYTES = 4 * 1024 * 1024;
 const execution = vi.hoisted(() => ({ spawn: vi.fn() }));
 vi.mock("cross-spawn", () => ({ default: execution.spawn }));
+// Windows uses the native named export. Keep the original spawn for the
+// owned Node fixtures launched by the mock on both hosts.
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof import("node:child_process")>()),
+  spawn: execution.spawn,
+}));
+const { spawn } = childProcess;
 let child: ChildProcess | undefined;
 beforeEach(() => {
   execution.spawn.mockReset();

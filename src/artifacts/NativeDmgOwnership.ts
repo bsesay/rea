@@ -1,4 +1,4 @@
-import { relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { parse } from "plist";
 import { z } from "zod";
@@ -185,6 +185,7 @@ const topLevelDevices = (devices: readonly string[]): string[] => {
 const isBelowRoot = (root: string, path: string): boolean => {
   const child = relative(root, resolve(path));
   return (
+    !isAbsolute(child) &&
     child !== "" &&
     child !== "." &&
     child !== ".." &&

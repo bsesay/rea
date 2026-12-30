@@ -17,6 +17,7 @@ import {
   replaceXzBindingForTests,
 } from "../../../src/deb/xzDecoder.js";
 import { awaitAcknowledgement } from "../../fixtures/lifecycleAcknowledgement.js";
+import { symbolicLinksAvailable } from "../../fixtures/symbolicLinks.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
 afterEach(() => {
@@ -28,11 +29,11 @@ it("reports unavailable or non-file Debian package paths as caller input errors"
   const path = join(root, "hello.deb");
   const alias = join(root, "alias.deb");
   await writeFile(path, debPackageFixture());
-  await symlink(path, alias);
+  if (symbolicLinksAvailable) await symlink(path, alias);
   const service = createDebPackageService();
   for (const [candidate, reason] of [
     [root, "invalid_format"],
-    [alias, "invalid_format"],
+    ...(symbolicLinksAvailable ? [[alias, "invalid_format"] as const] : []),
     [join(root, "missing.deb"), "invalid_value"],
     [join(path, "child.deb"), "invalid_value"],
   ] as const) {

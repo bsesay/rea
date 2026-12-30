@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -39,7 +40,7 @@ registerHooks({ resolve(specifier, context, next) {
       process.execPath,
       [
         "--import",
-        preload,
+        pathToFileURL(preload).href,
         "scripts/verify-jeb.mjs",
         "--item-address",
         "Lx;->x()V",

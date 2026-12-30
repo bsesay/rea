@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { pythonCommand } from "../../tests/fixtures/pythonCommand.js";
 import { sha256 } from "../../tests/support/sha256.js";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -307,7 +308,7 @@ describe("controller arguments", () => {
       new URL("../../bridge/agentenv/capture.py", import.meta.url),
     );
     const stdout = execFileSync(
-      "python3",
+      pythonCommand,
       ["-I", "-B", script, "list", payload.slice(0, mid), payload.slice(mid)],
       { encoding: "utf8" },
     );

@@ -1,5 +1,5 @@
 import type { FileHandle } from "node:fs/promises";
-import { mkdir, open, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { setImmediate } from "node:timers/promises";
@@ -15,6 +15,7 @@ import {
   observeBunFixtureReads,
 } from "../../../src/artifacts/bun/BunStandalone.fixture.js";
 import { extractArtifact } from "../../../src/artifacts/extraction/ArtifactExtraction.js";
+import { renameOpenParent } from "../../fixtures/renameOpenParent.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
 const host = (contents: Buffer) =>
@@ -119,7 +120,7 @@ it("closes a completed producer whose readable bytes remain buffered", async () 
   }
 });
 
-it("rejects replacement of the selected parent while the old descriptor stays valid", async () => {
+it("rejects replacement of the selected parent while the old descriptor stays valid", async (context) => {
   const root = await createTestTempDirectory("rea-bun-selected-parent-");
   const parent = join(root, "selected");
   await mkdir(parent);
@@ -130,7 +131,8 @@ it("rejects replacement of the selected parent while the old descriptor stays va
   try {
     const entries = [];
     for await (const entry of reader.entries()) entries.push(entry);
-    await rename(parent, join(root, "previous"));
+    const swap = await renameOpenParent(parent, join(root, "previous"));
+    if (swap.kind === "blocked") context.skip();
     await mkdir(parent);
     await writeFile(path, bytes);
     await expect(reader.open(entries[0]!)).rejects.toMatchObject({

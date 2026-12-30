@@ -1,7 +1,9 @@
 import { EventEmitter } from "node:events";
+import { join, sep } from "node:path";
 import { PassThrough } from "node:stream";
 import { expect, it, vi } from "vitest";
 
+const workspaceRoot = join("/rea-inert", sep);
 const observation = vi.hoisted(() => ({
   serial: 0,
   failure: Object.assign(new Error("inert workspace observation"), {
@@ -13,7 +15,7 @@ vi.mock("node:fs/promises", async (original) => {
   return {
     ...fs,
     stat: async (...args: Parameters<typeof fs.stat>) => {
-      if (!String(args[0]).startsWith("/rea-inert/")) return fs.stat(...args);
+      if (!String(args[0]).startsWith(workspaceRoot)) return fs.stat(...args);
       if (String(args[0]).endsWith("synthetic.txt")) return {};
       throw observation.failure;
     },
@@ -37,7 +39,7 @@ vi.mock("node:child_process", async (original) => {
           return true;
         },
       });
-      const path = `/rea-inert/owned-${++observation.serial}`;
+      const path = join(workspaceRoot, `owned-${++observation.serial}`);
       queueMicrotask(() => child.stdout.write(JSON.stringify({ path }) + "\n"));
       return child;
     },

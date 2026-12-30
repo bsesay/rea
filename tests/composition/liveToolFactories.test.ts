@@ -8,7 +8,7 @@ import {
   createRizinDebugSessionManager,
 } from "../../src/composition/debuggerSessions.js";
 import { createFridaInstrumentationProvider } from "../../src/composition/frida.js";
-import { createTestTempDirectory } from "../fixtures/temporaryDirectory.js";
+import { createCutterTestDirectory } from "../fixtures/cutterPrivateDirectory.js";
 
 it("keeps Frida binding acquisition lazy and one owner's shutdown local", async () => {
   // Only the binding boundary is simulated; neither native Frida nor a target
@@ -39,10 +39,10 @@ it("keeps Frida binding acquisition lazy and one owner's shutdown local", async 
 });
 
 it("gives Cutter compositions independent descriptor ownership without startup writes", async () => {
-  const directory = await createTestTempDirectory("rea-cutter-factory-");
+  const directory = await createCutterTestDirectory("rea-cutter-factory-");
   const environment = { REA_CUTTER_BRIDGE_DIR: directory };
-  const first = createCutterBridgeService(environment, { platform: "linux" });
-  const second = createCutterBridgeService(environment, { platform: "linux" });
+  const first = createCutterBridgeService(environment);
+  const second = createCutterBridgeService(environment);
   try {
     expect(await readdir(directory)).toEqual([]);
     await first.close();

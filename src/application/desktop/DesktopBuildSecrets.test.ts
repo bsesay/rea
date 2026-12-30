@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { createTestTempDirectory } from "../../../tests/fixtures/temporaryDirectory.js";
+import { privateSecretReads } from "../../desktop/BuildSecretFiles.fixture.js";
 import { DesktopBuildSecrets } from "./DesktopBuildSecrets.js";
 
 // Made-up values, never real credentials.
@@ -13,6 +14,7 @@ const SECOND = "e-Quince3-Lantern-Throwaway-77";
 const folder = async () => {
   const directory = join(await createTestTempDirectory("secrets-"), "s");
   await mkdir(directory, { mode: 0o700 });
+  privateSecretReads(directory, () => true);
   return directory;
 };
 

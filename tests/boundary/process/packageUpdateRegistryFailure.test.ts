@@ -102,11 +102,15 @@ try {
     packageRoot: ${JSON.stringify(packageRoot)},
     tarball: ${JSON.stringify(tarball)},
     workspace: ${JSON.stringify(workspace)},
-    environment: { PATH: process.env.PATH },
+    environment: {
+      PATH: process.env.PATH,
+      ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}),
+    },
     commands,
   });
 } catch (cause) {
   failure = cause instanceof Error ? cause.message : String(cause);
+  if (failure !== ${JSON.stringify(injectedFailure)}) throw cause;
 }
 pids = JSON.parse(await readFile(${JSON.stringify(descendants)}, "utf8"));
 }, [() => commands === undefined ? scratch.close() : commands.close()]);

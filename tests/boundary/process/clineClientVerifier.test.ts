@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
 
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
@@ -82,22 +82,26 @@ registerHooks({resolve(specifier,context,next){
     const script = fileURLToPath(
       new URL("../../../scripts/verify-cline-client.mjs", import.meta.url),
     );
-    const result = spawnSync(process.execPath, ["--import", hook, script], {
-      encoding: "utf8",
-      timeout: 10_000,
-      env: {
-        ...process.env,
-        STATE: state,
-        MODE: mode,
-        REA_VERIFY_CLINE_COMMAND: "recorded-cline",
-        CLINE_MCP_SETTINGS_PATH: join(state, "outside-settings.json"),
-        CLINE_DATA_DIR: join(state, "outside-data"),
-        CLINE_DIR: join(state, "outside-root"),
-        TMPDIR: state,
-        TMP: state,
-        TEMP: state,
+    const result = spawnSync(
+      process.execPath,
+      ["--import", pathToFileURL(hook).href, script],
+      {
+        encoding: "utf8",
+        timeout: 10_000,
+        env: {
+          ...process.env,
+          STATE: state,
+          MODE: mode,
+          REA_VERIFY_CLINE_COMMAND: "recorded-cline",
+          CLINE_MCP_SETTINGS_PATH: join(state, "outside-settings.json"),
+          CLINE_DATA_DIR: join(state, "outside-data"),
+          CLINE_DIR: join(state, "outside-root"),
+          TMPDIR: state,
+          TMP: state,
+          TEMP: state,
+        },
       },
-    });
+    );
     const events = await readFile(join(state, "events"), "utf8").catch(
       () => "",
     );

@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import importlib.util
+import io
 import json
 import os
 import socket
@@ -833,23 +834,11 @@ class RequestFrameLimitTest(unittest.TestCase):
             bridge._BridgeServer._receive_frame(_BufferedSocket(payload + b" " + b"\n"))
 
     def test_delimiter_in_a_later_chunk_is_accepted(self):
-        class ShortReads:
-            def __init__(self, data, size):
-                self.data = data
-                self.size = size
-
-            def settimeout(self, _timeout):
-                pass
-
-            def recv(self, _count):
-                part, self.data = self.data[: self.size], self.data[self.size :]
-                return part
-
         payload = b'{"value":"' + b"A" * 70 + b'"}'
-        received = bridge._BridgeServer._receive_frame(ShortReads(payload + b"\n", 3))
+        received = bridge._BridgeServer._receive_frame(_BufferedSocket(payload + b"\n", 3))
         self.assertEqual(received["value"], "A" * 70)
         with self.assertRaisesRegex(ValueError, "invalid framed request"):
-            bridge._BridgeServer._receive_frame(ShortReads(payload + b"\n{}", 3))
+            bridge._BridgeServer._receive_frame(_BufferedSocket(payload + b"\n{}", 3))
 
 
 def _load_cutter_bridge(suffix, raw):
@@ -876,15 +865,16 @@ def _load_cutter_bridge(suffix, raw):
 
 
 class _BufferedSocket:
-    def __init__(self, data):
-        self.data = data
+    def __init__(self, data, chunk_size=None):
+        self.stream = io.BytesIO(data)
+        self.chunk_size = chunk_size
 
     def settimeout(self, _timeout):
         pass
 
     def recv(self, count):
-        part, self.data = self.data[:count], self.data[count:]
-        return part
+        # Read only the requested bytes, without copying the unread tail.
+        return self.stream.read(min(count, self.chunk_size) if self.chunk_size else count)
 
 
 class BridgeRequestCeilingTest(unittest.TestCase):

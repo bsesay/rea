@@ -43,7 +43,7 @@ processTest.for([
           cwd: ${JSON.stringify(root)},
           env: {
             ...(process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {}),
-            npm_execpath: ${JSON.stringify(npmEntry)},
+            [process.platform === "win32" ? "NPM_EXECPATH" : "npm_execpath"]: ${JSON.stringify(npmEntry)},
             REA_NPM_TEST_MARKER: "caller-selected",
             npm_config_allow_scripts: "caller-selected-package",
           },
@@ -98,7 +98,8 @@ windowsIt(
         workspace: { path: ${JSON.stringify(root)}, close: async () => {} },
       });
       const environment = { ...process.env };
-      delete environment.npm_execpath;
+      for (const key of Object.keys(environment))
+        if (key.toLowerCase() === "npm_execpath") delete environment[key];
       const result = await withVerifierCleanup(
         () => commands.execNpm(["pack", "value with spaces"], {
           cwd: ${JSON.stringify(root)},
@@ -109,7 +110,8 @@ windowsIt(
       process.stdout.write(result.stdout);
     `;
     const environment = { ...process.env };
-    delete environment.npm_execpath;
+    for (const key of Object.keys(environment))
+      if (key.toLowerCase() === "npm_execpath") delete environment[key];
     const result = await processes.run(
       node,
       ["--input-type=module", "--eval", program],

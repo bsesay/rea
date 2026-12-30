@@ -1,3 +1,4 @@
+import { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -151,6 +152,27 @@ process.on('SIGTERM', () => {
 process.stdout.write(Buffer.alloc(128 * 1024, 120));
 setInterval(() => {}, 1000);
 `;
+    const cancel = () =>
+      controller.abort({ request: "cancel during failed command cleanup" });
+    // Windows terminates the child without running its SIGTERM handler.
+    // Observe the real stop before the child close callback settles the command.
+    const kill = ChildProcess.prototype.kill;
+    const stop =
+      process.platform === "win32"
+        ? vi.spyOn(ChildProcess.prototype, "kill").mockImplementation(function (
+            this: ChildProcess,
+            signal,
+          ) {
+            const sent = kill.call(this, signal);
+            if (
+              sent &&
+              signal === "SIGTERM" &&
+              this.spawnargs.includes(program)
+            )
+              cancel();
+            return sent;
+          })
+        : undefined;
     const execution = inspectLinuxHopperPythonRuntime(
       process.env,
       controller.signal,
@@ -158,14 +180,19 @@ setInterval(() => {}, 1000);
         execFileOutput(process.execPath, ["-e", program], options),
     );
     try {
-      await waitFor(() => access(stopping), {
-        interval: 10,
-      });
-      controller.abort({ request: "cancel during failed command cleanup" });
+      if (stop === undefined) {
+        await waitFor(() => access(stopping), { interval: 10 });
+        cancel();
+      }
     } finally {
-      await writeFile(release, "release");
-      await execution;
+      try {
+        if (stop === undefined) await writeFile(release, "release");
+        await execution;
+      } finally {
+        stop?.mockRestore();
+      }
     }
+    expect(controller.signal.aborted).toBe(true);
     expect(await execution).toMatchObject({
       ok: false,
       error: {

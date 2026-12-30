@@ -1059,49 +1059,83 @@ it("keeps a failed exit primary over malformed descendant control output", async
   }
 });
 
-it("preserves a complete current-job failure parsed before caller abort", async () => {
-  const controller = new AbortController();
-  let completeFrameSeen = false;
-  const worker = new JavaScriptAnalysisWorker(
-    { heapMb: 128, timeoutMs: 30_000 },
-    async (request) => {
-      const launched = await spawnOwnedProviderProcess({
-        ...request,
-        arguments: [
-          "-e",
-          `${ready} process.stdin.once("data", chunk => { const id=JSON.parse(String(chunk)).id; process.stdout.write(JSON.stringify({kind:"phase",id,phase:"parse"})+"\\n"); setTimeout(() => process.stdout.write(JSON.stringify({kind:"failure",id,reason:"output",resource:null,limits:null,message:"complete current-job failure"})+"\\n"),1); setInterval(()=>{},1000); });`,
-        ],
-      });
-      observeWorkerFrames(launched.process.stdout, (frame) => {
-        if (
-          frame.kind === "failure" &&
-          frame.message === "complete current-job failure"
-        ) {
-          completeFrameSeen = true;
-          queueMicrotask(() => controller.abort("abort after parsed failure"));
-        }
-      });
-      return launched;
-    },
-  );
-  try {
-    const result = await worker.analyze(
-      file,
-      { nodes: 100, unknowns: 100 },
-      controller.signal,
+it.each(["parse", "dequeue"] as const)(
+  "preserves a complete current-job failure when the caller aborts after %s",
+  async (stage) => {
+    const controller = new AbortController();
+    let sendFailure: (() => void) | undefined;
+    let completeFrameSeen = false;
+    const worker = new JavaScriptAnalysisWorker(
+      { heapMb: 128, timeoutMs: 30_000 },
+      async (request) => {
+        const launched = await spawnOwnedProviderProcess({
+          ...request,
+          arguments: [
+            "-e",
+            `${ready} ${phaseAfterRequest}
+              process.stdin.once("data", () => {
+                const failure = {
+                  kind: "failure", id: request.id, reason: "output",
+                  resource: null, limits: null, message: "complete current-job failure"
+                };
+                process.stdout.write(JSON.stringify(failure) + "\\n");
+              });
+              setInterval(() => {}, 1000);
+            });`,
+          ],
+        });
+        const input = launched.process.stdin;
+        if (!input) throw new Error("Expected fixture worker stdin pipe");
+        sendFailure = () => input.write("send failure\n");
+        observeWorkerFrames(launched.process.stdout, (frame) => {
+          if (
+            frame.kind === "failure" &&
+            frame.message === "complete current-job failure"
+          ) {
+            completeFrameSeen = true;
+            // The observer runs before the protocol reader. Its first microtask
+            // follows parsing. The next runs after the frame waiter resumes
+            // and before analyze consumes the returned frame.
+            const abort = () => controller.abort("abort after parsed failure");
+            queueMicrotask(() =>
+              stage === "parse" ? abort() : queueMicrotask(abort),
+            );
+          }
+        });
+        return launched;
+      },
     );
-    expect(completeFrameSeen).toBe(true);
-    expect(controller.signal.aborted).toBe(true);
-    expect(result.ok).toBe(false);
-    if (!result.ok)
-      expect(result.error.error).toMatchObject({
-        _tag: "AnalysisOutputError",
-        reason: "app.mjs during parse: complete current-job failure",
-      });
-  } finally {
-    await worker.close();
-  }
-});
+    try {
+      const result = await worker.analyze(
+        file,
+        { nodes: 100, unknowns: 100 },
+        controller.signal,
+        async () => {
+          if (!sendFailure) throw new Error("Missing fixture launch");
+          sendFailure();
+        },
+      );
+      expect(completeFrameSeen).toBe(true);
+      expect(controller.signal.aborted).toBe(true);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error.error).toMatchObject({
+          _tag: "AnalysisOutputError",
+          reason: "app.mjs during parse: complete current-job failure",
+        });
+        expect(result.error.error.secondaryFailures).toHaveLength(1);
+        expect(result.error.error.secondaryFailures[0]).toBeInstanceOf(
+          AnalysisCancelledError,
+        );
+        expect(result.error.error.secondaryFailures[0]?.cause).toBe(
+          controller.signal.reason,
+        );
+      }
+    } finally {
+      await worker.close();
+    }
+  },
+);
 
 it("does not let a wrong-job failure frame override later caller abort", async () => {
   const controller = new AbortController();

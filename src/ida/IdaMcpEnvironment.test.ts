@@ -7,6 +7,18 @@ import { idaConnectionDependencies } from "../../tests/support/idaConnectionDepe
 
 afterEach(() => vi.unstubAllEnvs());
 
+const nodeEnvironment = (): Record<string, string> => {
+  if (process.platform === "win32") {
+    const systemRoot = process.env.SYSTEMROOT;
+    if (systemRoot === undefined || systemRoot.length === 0)
+      throw new Error(
+        "The Windows Node fixture requires its actual SYSTEMROOT.",
+      );
+    return { SYSTEMROOT: systemRoot };
+  }
+  return {};
+};
+
 it("launches the owned stdio server with only the selected snapshot, never ambient variables", async () => {
   const root = await createTestTempDirectory("rea-ida-environment-");
   const script = join(root, "producer.mjs");
@@ -38,16 +50,9 @@ input.on('line', (line) => {
     PATH: "/selected-path",
   };
   const registrationEnvironment: Record<string, string> = {
+    ...nodeEnvironment(),
     REA_REGISTRATION_CONTEXT: "registration",
   };
-  if (process.platform === "win32") {
-    const systemRoot = process.env.SYSTEMROOT;
-    if (systemRoot === undefined || systemRoot.length === 0)
-      throw new Error(
-        "The Windows Node fixture requires its actual SYSTEMROOT.",
-      );
-    registrationEnvironment.SYSTEMROOT = systemRoot;
-  }
   for (const selected of [environment, {}]) {
     const connection = createIdaMcpConnection(
       {
@@ -101,7 +106,7 @@ input.on('line', (line) => {
     {
       command: process.execPath,
       args: [script],
-      env: {},
+      env: nodeEnvironment(),
       protocol: "native",
       mode: "attached",
       timeoutMs: 5000,

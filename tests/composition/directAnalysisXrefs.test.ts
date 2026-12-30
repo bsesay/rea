@@ -437,7 +437,7 @@ describe("named Ghidra one-shot snapshot replay", () => {
       expectedLookupOperations: ["list_names", "xrefs"],
     },
   ])(
-    "saves lookup reads and replays named $tool without restarting Ghidra",
+    "saves lookup reads and replays named $tool after required source admission",
     async ({ tool, arguments: parameters, expectedLookupOperations }) => {
       const [path] = await createBinarySessionTargets();
       const directory = await createTestTempDirectory("rea-named-snapshot-");
@@ -468,8 +468,9 @@ describe("named Ghidra one-shot snapshot replay", () => {
         expect.objectContaining({ operation: tool, parameters }),
       );
 
-      const initialCalls = [...provider.calls];
-      if (process.platform !== "win32") provider.blockProviderStarts();
+      const initialCalls = provider.calls.length;
+      const needsAdmission = process.platform === "win32";
+      if (!needsAdmission) provider.blockProviderStarts();
 
       const replay = parseEvidence(
         await runDirectAnalysis(provider.dependencies, path, tool, parameters, {
@@ -478,11 +479,21 @@ describe("named Ghidra one-shot snapshot replay", () => {
       );
       expect(replay.parameters).toEqual(parameters);
       expect(replay.normalized_result).toEqual(first.normalized_result);
-      expect(replay.limitations).toEqual(first.limitations);
-      if (process.platform !== "win32") {
-        expect(provider.starts()).toBe(1);
-        expect(provider.calls).toEqual(initialCalls);
-      }
+      expect(replay.limitations).toEqual([
+        ...first.limitations,
+        expect.stringContaining("Loaded from a local REA analysis snapshot"),
+      ]);
+      expect(provider.starts()).toBe(needsAdmission ? 2 : 1);
+      // Windows requires a successful live read before replay. The initial
+      // xrefs call rejects the symbolic address, so list_names admits the source.
+      expect(provider.calls.slice(initialCalls)).toEqual(
+        needsAdmission
+          ? [
+              ...(tool === "xrefs" ? [{ operation: "xrefs", parameters }] : []),
+              { operation: "list_names", parameters: {} },
+            ]
+          : [],
+      );
     },
   );
 

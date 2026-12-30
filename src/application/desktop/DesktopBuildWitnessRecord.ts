@@ -1,5 +1,5 @@
 import { unknownTarget } from "../../domain/targetIdentity.js";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { Readable } from "node:stream";
 
 import { AnalysisError } from "../../domain/analysisErrorBase.js";
@@ -121,7 +121,7 @@ const fetchRecording = async (
       recording: {
         recording_id: manifest.recording_id,
         segments: segments.map((segment) => ({
-          path: join(
+          path: posix.join(
             "recording",
             segment.path.split("/").at(-1) ?? segment.path,
           ),

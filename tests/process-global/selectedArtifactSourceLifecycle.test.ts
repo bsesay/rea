@@ -4,6 +4,7 @@ import {
   mkdir,
   open,
   rename,
+  symlink,
   writeFile,
   type FileHandle,
 } from "node:fs/promises";
@@ -65,10 +66,15 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const machoCarrier = async () => {
+const machoCarrier = async (replaceParent = false) => {
   const root = await createTestTempDirectory("rea-selected-artifact-source-");
   const selected = join(root, "selected");
-  await mkdir(selected);
+  if (replaceParent && process.platform === "win32") {
+    // Move a junction instead of a locked parent, preserving the descriptor's ctime.
+    const backing = join(root, "backing");
+    await mkdir(backing);
+    await symlink(backing, selected, "junction");
+  } else await mkdir(selected);
   const path = join(selected, "universal.bin");
   const x86 = Buffer.from(machoImage({ cpu: CPU.x86_64 }));
   const arm = Buffer.from(machoImage({ cpu: CPU.arm64 }));
@@ -109,7 +115,7 @@ const openedHandle = (): FileHandle => {
   return handle;
 };
 
-const replaceSelectedDirectory = async (
+const replaceSelectedPath = async (
   fixture: Awaited<ReturnType<typeof machoCarrier>>,
 ) => {
   await rename(fixture.selected, join(fixture.root, "original"));
@@ -247,7 +253,7 @@ it("reads admitted Mach-O slice bytes and leaves the borrowed descriptor open af
 });
 
 it("rejects a replaced selected pathname without closing the borrowed Mach-O descriptor", async () => {
-  const fixture = await machoCarrier();
+  const fixture = await machoCarrier(true);
   const handle = await open(fixture.path, "r");
   const close = vi.spyOn(handle, "close");
   const run = vi.spyOn(fixture.runner, "run");
@@ -262,7 +268,7 @@ it("rejects a replaced selected pathname without closing the borrowed Mach-O des
       (value) => value.path === "slices/arm64",
     );
     if (entry === undefined) throw new Error("Missing authored ARM64 slice");
-    await replaceSelectedDirectory(fixture);
+    await replaceSelectedPath(fixture);
     await expectDescriptorUnchanged(handle, initial);
     await expect(reader.open(entry)).rejects.toMatchObject({
       reason: "integrity",
@@ -292,7 +298,7 @@ it("rejects a replaced selected pathname without closing the borrowed Mach-O des
 it.each([false, true])(
   "rejects selected pathname replacement after real hashing even with a late abort (%s)",
   async (abort) => {
-    const fixture = await machoCarrier();
+    const fixture = await machoCarrier(true);
     const hashCompletion = phaseGate();
     const controller = new AbortController();
     const originalHash = streamDigest.digestReadableToCompletion;
@@ -315,7 +321,7 @@ it.each([false, true])(
       await hashCompletion.reached(operation, "selected carrier hash");
       const handle = openedHandle();
       const initial = await handle.stat();
-      await replaceSelectedDirectory(fixture);
+      await replaceSelectedPath(fixture);
       await expectDescriptorUnchanged(handle, initial);
       if (abort)
         controller.abort({ request: "cancel after completed carrier hash" });

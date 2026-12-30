@@ -1,7 +1,7 @@
 import { access, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { resolvePython3Executable } from "./fakeAgentEnvComputer.js";
+import { resolvePython3Executable } from "./agentEnvRunner.js";
 import { createTestTempDirectory } from "./temporaryDirectory.js";
 
 /**

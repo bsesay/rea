@@ -42,7 +42,10 @@ import { err, ok } from "../../../src/domain/result.js";
 import { unknownTarget } from "../../../src/domain/targetIdentity.js";
 import { HOST_PLATFORM } from "../../../src/platform/HostPlatform.js";
 import { writeOrderedZip } from "../../fixtures/artifactEntryOrder.js";
-import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
+import {
+  createTestTempDirectory,
+  createWorkingDriveTempDirectory,
+} from "../../fixtures/temporaryDirectory.js";
 
 type Output = {
   readonly summary: unknown;
@@ -70,7 +73,7 @@ type Output = {
 const workspace = async (extra: Record<string, string> = {}) => {
   const home = await createTestTempDirectory("rea-retain-home-");
   const cache = await createTestTempDirectory("rea-retain-cache-");
-  const root = await createTestTempDirectory("rea-retain-target-");
+  const root = await createWorkingDriveTempDirectory("rea-retain-target-");
   const target = join(root, "bytes");
   await writeFile(target, randomBytes(1024 * 1024));
   // The shipped defaults: no test seed for the budget or the cache size.
@@ -369,7 +372,11 @@ it("never uses a cache whose path holds a value marked sensitive", async () => {
   const secretRoot = join(root, marked);
   const linkRoot = join(root, "cache-link");
   await mkdir(secretRoot, { recursive: true, mode: 0o700 });
-  await symlink(secretRoot, linkRoot);
+  await symlink(
+    secretRoot,
+    linkRoot,
+    process.platform === "win32" ? "junction" : "dir",
+  );
   const linked = (await withCliEvidencePublication(
     () =>
       publishCliAnalysisEvidence(inspected, {

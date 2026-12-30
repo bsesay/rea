@@ -1,3 +1,4 @@
+import { pythonCommand } from "../../fixtures/pythonCommand.js";
 import { execFileSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ print(json.dumps(results))
 `,
   );
   const results = JSON.parse(
-    execFileSync("python3", ["-I", "-B", script], {
+    execFileSync(pythonCommand, ["-I", "-B", script], {
       input: JSON.stringify(cases),
       encoding: "utf8",
     }),
@@ -64,7 +65,7 @@ print(json.dumps([evaluate([check], {"state.json": {"format": "json", "view": va
   );
   expect(
     JSON.parse(
-      execFileSync("python3", ["-I", "-B", script], { encoding: "utf8" }),
+      execFileSync(pythonCommand, ["-I", "-B", script], { encoding: "utf8" }),
     ),
   ).toEqual([false, true]);
 });

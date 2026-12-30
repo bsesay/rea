@@ -6,24 +6,31 @@ const cleanupDenial = vi.hoisted(() => ({
   reason: undefined as string | undefined,
 }));
 
-// Keep real process-group cleanup, then report the selected denial so the
-// doctor's late cleanup failure is observed without leaking the fixture.
-vi.mock("./process/ProcessOwnership.js", async (importOriginal) => {
+// Report the denial after the real Windows job or POSIX group has settled.
+vi.mock("./process/ProviderProcess.js", async (importOriginal) => {
   const original =
-    await importOriginal<typeof import("./process/ProcessOwnership.js")>();
+    await importOriginal<typeof import("./process/ProviderProcess.js")>();
   return {
     ...original,
-    cleanupOwnedProcessGroup: async (
-      ...parameters: Parameters<typeof original.cleanupOwnedProcessGroup>
+    spawnOwnedProviderProcess: async (
+      ...parameters: Parameters<typeof original.spawnOwnedProviderProcess>
     ) => {
-      const released = await original.cleanupOwnedProcessGroup(...parameters);
-      return cleanupDenial.reason === undefined
-        ? released
-        : { cleaned: false as const, reason: cleanupDenial.reason };
+      const spawned = await original.spawnOwnedProviderProcess(...parameters);
+      return {
+        ...spawned,
+        cleanup: async () => {
+          const released = await (spawned.cleanup?.() ??
+            cleanupOwnedProcessGroup(spawned.ownership));
+          return cleanupDenial.reason === undefined || !released.cleaned
+            ? released
+            : { cleaned: false as const, reason: cleanupDenial.reason };
+        },
+      };
     },
   };
 });
 
+import { cleanupOwnedProcessGroup } from "./process/ProcessOwnership.js";
 import { runProductionMcpDoctor } from "./mcpDoctor.js";
 
 it("keeps the startup diagnostic and reports retained resources when cleanup fails", async () => {

@@ -41,7 +41,11 @@ const skillManifest = (home: string): string =>
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...original, link: vi.fn(original.link) };
+  return {
+    ...original,
+    link: vi.fn(original.link),
+    rename: vi.fn(original.rename),
+  };
 });
 
 const skillPublicationOperations: SkillInstallFileOperations = {
@@ -90,6 +94,9 @@ describe("skill publication ownership", () => {
                 if (change === "replacement") {
                   const replacement = `${manifest}.user`;
                   await writeFile(replacement, userBytes);
+                  // Windows disallows overwriting an open publication by rename.
+                  if (process.platform === "win32")
+                    await rename(manifest, `${manifest}.displaced`);
                   await rename(replacement, manifest);
                 } else if (change === "mode") await chmod(manifest, 0o600);
                 else await writeFile(manifest, userBytes);
@@ -178,6 +185,68 @@ describe("skill publication ownership", () => {
     );
   });
 });
+
+it.each(["transient", "edited", "persistent"] as const)(
+  "rechecks admission after a Windows skill replacement denial (%s)",
+  async (conflict) => {
+    const home = await createTestTempDirectory("rea-skill-denial-");
+    const manifest = skillManifest(home);
+    await mkdir(dirname(manifest), { recursive: true });
+    const original = "original instructions\n";
+    const edited = "concurrent user instructions\n";
+    await writeFile(manifest, original);
+    const actual =
+      await vi.importActual<typeof import("node:fs/promises")>(
+        "node:fs/promises",
+      );
+    let attempts = 0;
+    const replacement = vi
+      .mocked(filesystem.rename)
+      .mockImplementation(async (from, to) => {
+        if (to !== manifest) return actual.rename(from, to);
+        attempts++;
+        if (attempts === 1 || conflict === "persistent") {
+          if (conflict === "edited") await writeFile(manifest, edited);
+          throw Object.assign(new Error("replacement denied"), {
+            code: "EPERM",
+          });
+        }
+        return actual.rename(from, to);
+      });
+    try {
+      const result = await installCanonicalSkill(
+        home,
+        [],
+        {},
+        process.platform,
+      );
+      const retry = testPlatform === "win32" && conflict !== "edited";
+      expect(attempts).toBe(retry ? 2 : 1);
+      expect(await readFile(`${manifest}.rea.backup`, "utf8")).toBe(original);
+      if (retry && conflict === "transient") {
+        expect(result).toEqual({ ok: true, value: "installed" });
+        expect(await readFile(manifest, "utf8")).not.toBe(original);
+      } else {
+        if (result.ok) throw new Error("Expected replacement refusal");
+        expect(result.error.reason).toContain(
+          testPlatform === "win32" && conflict === "edited"
+            ? "Skill destination appeared or changed"
+            : "replacement denied",
+        );
+        expect(await readFile(manifest, "utf8")).toBe(
+          conflict === "edited" ? edited : original,
+        );
+      }
+      expect(
+        (await readdir(dirname(manifest))).some((name) =>
+          name.startsWith(".rea-skill-"),
+        ),
+      ).toBe(false);
+    } finally {
+      replacement.mockRestore();
+    }
+  },
+);
 
 it("preserves a destination created immediately before exclusive publication", async () => {
   const home = await createTestTempDirectory("rea-skill-link-conflict-");

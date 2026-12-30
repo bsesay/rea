@@ -15,7 +15,9 @@ afterAll(() => resources.close());
 const selection = {
   binary: "/host/adb",
   pathSource: "environment",
-  environment: {},
+  // The Windows job launches Node with only the explicitly selected environment.
+  environment:
+    process.platform === "win32" ? { SystemRoot: process.env.SystemRoot } : {},
   resources,
 } as const;
 
@@ -115,17 +117,25 @@ it("recognizes only the completed empty false result as absence", async () => {
 it.each([
   ["exit status 2", exits(2)],
   ["a refused launch", refused(spawnFailure("ENOENT", "/host/adb"))],
-  [
-    "a signal exit",
-    scripted(
-      "process.kill(process.pid, 'SIGTERM'); setInterval(() => {}, 1000)",
-    ),
-  ],
   ["unexpected stdout", exits(1, { stdout: "unexpected" })],
   ["unrecognized stderr", exits(1, { stderr: " " })],
 ] as const)(
   "keeps nonstandard false completion unknown: %s",
   async (_case, host) => {
+    expect(await probe(host)).toMatchObject({
+      ok: false,
+      error: { _tag: "AnalysisProtocolError" },
+    });
+  },
+);
+
+// Windows maps a self-directed SIGTERM to exit code 1, the ordinary false probe.
+it.skipIf(process.platform === "win32")(
+  "keeps a signal exit unknown",
+  async () => {
+    const host = scripted(
+      "process.kill(process.pid, 'SIGTERM'); setInterval(() => {}, 1000)",
+    );
     expect(await probe(host)).toMatchObject({
       ok: false,
       error: { _tag: "AnalysisProtocolError" },

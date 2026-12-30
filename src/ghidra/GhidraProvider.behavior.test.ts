@@ -53,6 +53,7 @@ import { execFile } from "node:child_process";
 // Fake-backed provider coverage; real Ghidra verification lives in
 // `npm run verify:ghidra` and its focused variants.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createPosixTempDirectory } from "../../tests/fixtures/posixTempDirectory.js";
 import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
 import { DEFAULT_GHIDRA_STARTUP_TIMEOUT_MS } from "../domain/analysisResourceLimits.js";
 import { join } from "node:path";
@@ -2545,7 +2546,7 @@ const decompileDeadline = async (
     REA_GHIDRA_DECOMPILE_TIMEOUT_SECONDS: String(seconds),
   };
   if (source === "owned-checkpoint") {
-    const root = await createTestTempDirectory("rea-deadline-checkpoint-");
+    const root = await createPosixTempDirectory("rea-deadline-checkpoint-");
     environment.REA_GHIDRA_CHECKPOINT_DIR = root;
   }
   if (source === "existing-project") {
@@ -5272,7 +5273,7 @@ describe("Ghidra startup deadline for a finished invocation", () => {
 });
 
 it("identifies checkpoint recovery for a timed-out startup", async () => {
-  const root = await createTestTempDirectory("rea-startup-checkpoint-");
+  const root = await createPosixTempDirectory("rea-startup-checkpoint-");
   for (const lifetime of ["invocation", "continuing"] as const) {
     const projected = await ghidraTimedOut(
       "start",
@@ -5399,7 +5400,7 @@ describe("the checkpoint save wait launch control", () => {
   };
 
   it("hands a checkpointed session the launch value and leaves the default implicit", async () => {
-    const root = await createTestTempDirectory("rea-save-wait-");
+    const root = await createPosixTempDirectory("rea-save-wait-");
     const selected = await open({
       REA_GHIDRA_CHECKPOINT_DIR: root,
       REA_GHIDRA_CHECKPOINT_SAVE_WAIT_MS: "1200",
@@ -5410,7 +5411,7 @@ describe("the checkpoint save wait launch control", () => {
   });
 
   it("refuses a checkpointed session on an invalid value and leaves ephemeral sessions alone", async () => {
-    const root = await createTestTempDirectory("rea-save-wait-invalid-");
+    const root = await createPosixTempDirectory("rea-save-wait-invalid-");
     const refused = await open({
       REA_GHIDRA_CHECKPOINT_DIR: root,
       REA_GHIDRA_CHECKPOINT_SAVE_WAIT_MS: "600001",

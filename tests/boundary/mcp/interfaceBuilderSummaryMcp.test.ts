@@ -1,3 +1,4 @@
+import { symbolicLinksAvailable } from "../../fixtures/symbolicLinks.js";
 import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -61,7 +62,7 @@ const fixtureApp = async (): Promise<string> => {
   return app;
 };
 
-mcpTest(
+mcpTest.runIf(symbolicLinksAvailable)(
   "retains omitted-archive coverage and source truncation on Interface Builder pages",
   async ({ mcp, onTestFinished }) => {
     const app = await fixtureApp();

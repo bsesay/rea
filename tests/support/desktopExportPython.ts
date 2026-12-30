@@ -1,3 +1,4 @@
+import { pythonCommand } from "../fixtures/pythonCommand.js";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -73,11 +74,25 @@ const PYTHON = `${PYTHON_IMPORTS.split("\n")
 
 /** Run a driver after the exported module's helpers and evaluator, with JSON on its stdin; its stdout. */
 export const exportedPython = (driver: string, input: unknown): string =>
-  execFileSync("python3", ["-I", "-B", "-c", `${PYTHON}\n${driver}`], {
-    input: JSON.stringify(input),
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  // The generated module exceeds Windows command-line limits. The first
+  // line carries its source, leaving the driver's JSON input on stdin.
+  execFileSync(
+    pythonCommand,
+    [
+      "-I",
+      "-B",
+      "-X",
+      "utf8",
+      "-c",
+      "import json, sys; exec(json.loads(sys.stdin.readline()))",
+    ],
+    {
+      input:
+        JSON.stringify(PYTHON + "\n" + driver) + "\n" + JSON.stringify(input),
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
 
 /** One JSON value per line the driver printed. */
 const printed = <Value>(output: string): Value[] =>
@@ -128,10 +143,14 @@ for path in request["paths"]:
   );
 
 /** The exported module's XML view of each text, or null where it refuses one. */
-export const pythonXmlViews = (texts: readonly string[]) =>
+export const pythonXmlViews = (
+  texts: readonly string[],
+  policy?: DesktopViewPolicy,
+) =>
   printed<JsonValue>(
     exportedPython(
-      `for text in json.load(sys.stdin):
+      `${policy === undefined ? "" : pythonDesktopViewPolicy(policy)}
+for text in json.load(sys.stdin):
     print(json.dumps(_xml_view(text)))`,
       texts,
     ),

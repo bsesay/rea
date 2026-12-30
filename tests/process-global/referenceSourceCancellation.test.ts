@@ -1,3 +1,4 @@
+import { noFollowOpenSupported } from "../../src/reference/ReferenceSourceReaderValidate.js";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -9,7 +10,7 @@ import { OwnedFileHandle } from "../../src/filesystem/OwnedFileHandle.js";
 import { createTestTempDirectory } from "../fixtures/temporaryDirectory.js";
 import { holdFirstFileRead } from "../support/holdFirstFileRead.js";
 
-it.each([
+it.skipIf(!noFollowOpenSupported()).each([
   { signal: "SIGINT", exitCode: 130, phase: "read" },
   { signal: "SIGTERM", exitCode: 143, phase: "read" },
   { signal: "SIGINT", exitCode: 130, phase: "final-close" },
@@ -126,77 +127,80 @@ it.each([
   },
 );
 
-it("keeps the import failure and both close failures when SIGTERM arrives during retained cleanup", async () => {
-  const root = await createTestTempDirectory("rea-reference-cli-close-");
-  const file = join(root, "source.txt");
-  await writeFile(file, "inert reference text\n");
-  const sourceIdentity = await stat(file);
-  const scopes = new Set<ArtifactResourceScope>();
-  const owners = new Set<OwnedFileHandle>();
-  let finalizing = false;
-  const closeFile = OwnedFileHandle.prototype.close;
-  const fileClose = vi
-    .spyOn(OwnedFileHandle.prototype, "close")
-    .mockImplementation(async function (this: OwnedFileHandle) {
-      const identity = await this.handle.stat();
-      if (
-        identity.dev === sourceIdentity.dev &&
-        identity.ino === sourceIdentity.ino
-      ) {
-        owners.add(this);
-        throw new Error(
-          finalizing ? "retained close denied" : "initial close denied",
-        );
-      }
-      await closeFile.call(this);
-    });
-  const closeScope = ArtifactResourceScope.prototype.close;
-  const scopeClose = vi
-    .spyOn(ArtifactResourceScope.prototype, "close")
-    .mockImplementation(async function (this: ArtifactResourceScope) {
-      scopes.add(this);
-      finalizing = true;
-      try {
-        await closeScope.call(this);
-      } finally {
-        process.emit("SIGTERM");
-      }
-    });
-  const previousExitCode = process.exitCode;
-  const listeners = process.listenerCount("SIGTERM");
-  let stdout = "";
-  try {
-    await createCli({}).serve(["import-reference-source", root, "--json"], {
-      stdout: (part) => {
-        stdout += part;
-      },
-      exit: () => {},
-    });
-    const result = JSON.parse(stdout);
-    expect(result).toMatchObject({
-      error: "Import failed",
-      code: "cleanup_incomplete",
-      category: "execution_failure",
-      retryable: false,
-      details: {
-        resources: [file],
-        execution_failure: "unreadable_output",
-        secondary_failures: [{ code: "cancelled" }],
-      },
-    });
-    expect(stdout).toContain("initial close denied");
-    expect(stdout).toContain("retained close denied");
-    expect(process.exitCode).toBe(143);
-    expect(process.listenerCount("SIGTERM")).toBe(listeners);
-    expect(owners.size).toBe(1);
-    expect([...owners].every((owner) => owner.handle.fd >= 0)).toBe(true);
-  } finally {
-    fileClose.mockRestore();
-    scopeClose.mockRestore();
-    process.exitCode = previousExitCode;
-    for (const scope of scopes) await scope.close();
-  }
-  expect([...owners].every((owner) => owner.handle.fd < 0)).toBe(true);
-  expect([...scopes].every((scope) => !scope.hasPending)).toBe(true);
-  expect(await readFile(file, "utf8")).toBe("inert reference text\n");
-});
+it.skipIf(!noFollowOpenSupported())(
+  "keeps the import failure and both close failures when SIGTERM arrives during retained cleanup",
+  async () => {
+    const root = await createTestTempDirectory("rea-reference-cli-close-");
+    const file = join(root, "source.txt");
+    await writeFile(file, "inert reference text\n");
+    const sourceIdentity = await stat(file);
+    const scopes = new Set<ArtifactResourceScope>();
+    const owners = new Set<OwnedFileHandle>();
+    let finalizing = false;
+    const closeFile = OwnedFileHandle.prototype.close;
+    const fileClose = vi
+      .spyOn(OwnedFileHandle.prototype, "close")
+      .mockImplementation(async function (this: OwnedFileHandle) {
+        const identity = await this.handle.stat();
+        if (
+          identity.dev === sourceIdentity.dev &&
+          identity.ino === sourceIdentity.ino
+        ) {
+          owners.add(this);
+          throw new Error(
+            finalizing ? "retained close denied" : "initial close denied",
+          );
+        }
+        await closeFile.call(this);
+      });
+    const closeScope = ArtifactResourceScope.prototype.close;
+    const scopeClose = vi
+      .spyOn(ArtifactResourceScope.prototype, "close")
+      .mockImplementation(async function (this: ArtifactResourceScope) {
+        scopes.add(this);
+        finalizing = true;
+        try {
+          await closeScope.call(this);
+        } finally {
+          process.emit("SIGTERM");
+        }
+      });
+    const previousExitCode = process.exitCode;
+    const listeners = process.listenerCount("SIGTERM");
+    let stdout = "";
+    try {
+      await createCli({}).serve(["import-reference-source", root, "--json"], {
+        stdout: (part) => {
+          stdout += part;
+        },
+        exit: () => {},
+      });
+      const result = JSON.parse(stdout);
+      expect(result).toMatchObject({
+        error: "Import failed",
+        code: "cleanup_incomplete",
+        category: "execution_failure",
+        retryable: false,
+        details: {
+          resources: [file],
+          execution_failure: "unreadable_output",
+          secondary_failures: [{ code: "cancelled" }],
+        },
+      });
+      expect(stdout).toContain("initial close denied");
+      expect(stdout).toContain("retained close denied");
+      expect(process.exitCode).toBe(143);
+      expect(process.listenerCount("SIGTERM")).toBe(listeners);
+      expect(owners.size).toBe(1);
+      expect([...owners].every((owner) => owner.handle.fd >= 0)).toBe(true);
+    } finally {
+      fileClose.mockRestore();
+      scopeClose.mockRestore();
+      process.exitCode = previousExitCode;
+      for (const scope of scopes) await scope.close();
+    }
+    expect([...owners].every((owner) => owner.handle.fd < 0)).toBe(true);
+    expect([...scopes].every((scope) => !scope.hasPending)).toBe(true);
+    expect(await readFile(file, "utf8")).toBe("inert reference text\n");
+  },
+);

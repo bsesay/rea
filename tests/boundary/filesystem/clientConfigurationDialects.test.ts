@@ -784,7 +784,7 @@ describe("platform-aware client config paths", () => {
         }),
         expect.objectContaining({
           name: "claude_code",
-          configPath: join("/custom/claude/.claude.json"),
+          configPath: "/custom/claude/.claude.json",
         }),
         expect.objectContaining({
           name: "codex",

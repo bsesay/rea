@@ -1,3 +1,4 @@
+import { sep } from "node:path";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
@@ -510,8 +511,8 @@ const render = (
     "",
   ]
     .join("\n")
-    .split(workspace.root)
-    .join("<workspace>");
+    .replaceAll(workspace.root + sep, "<workspace>/")
+    .replaceAll(workspace.root, "<workspace>");
 };
 
 describe("CLI parity goldens", () => {

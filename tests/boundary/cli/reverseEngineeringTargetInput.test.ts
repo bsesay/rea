@@ -28,6 +28,7 @@ cliTest(
           "json",
         ],
         cwd: root,
+        environment: { REA_OBJDUMP_COMMAND: process.execPath },
       });
       expect(result.exitCode).toBe(1);
       expect(analysisErrorProjectionSchema.safeParse(result.json).success).toBe(
@@ -53,7 +54,8 @@ cliTest(
   },
 );
 
-cliTest(
+// The argv recorder is an executable POSIX shebang script.
+cliTest.skipIf(process.platform === "win32")(
   "passes Rizin decoder and map flags before the artifact",
   async ({ cli }) => {
     const root = await createTestTempDirectory("rea-rizin-load-flags-");

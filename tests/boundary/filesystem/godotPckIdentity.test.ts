@@ -45,7 +45,9 @@ it.each(
       if (++validations === 2) {
         controller.abort(reason);
         if (sourceState === "unavailable") throw physical;
-        if (sourceState === "changed") observed.ino += 1;
+        // Windows file IDs can exceed the precision of a JavaScript number.
+        if (sourceState === "changed")
+          observed.ino = observed.ino === 1 ? 2 : 1;
       }
       return observed;
     });

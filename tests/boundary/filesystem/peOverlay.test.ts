@@ -10,6 +10,7 @@ import {
 } from "../../../src/domain/native/peOverlay.js";
 import { OwnedFileHandle } from "../../../src/filesystem/OwnedFileHandle.js";
 import { peOverlayImage } from "../../../src/native/pe/PeOverlay.fixture.js";
+import { symbolicLinksAvailable } from "../../fixtures/symbolicLinks.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
 describe("PE overlay stable filesystem boundary", () => {
@@ -20,7 +21,7 @@ describe("PE overlay stable filesystem boundary", () => {
     const malformed = join(root, "malformed.exe");
     await writeFile(path, peOverlayImage());
     await writeFile(malformed, Buffer.from("not a pe"));
-    await symlink(path, alias);
+    if (symbolicLinksAvailable) await symlink(path, alias);
     const service = createPeOverlayService();
     const malformedResult = await service.inspect({ path: malformed });
     if (malformedResult.ok)
@@ -33,7 +34,7 @@ describe("PE overlay stable filesystem boundary", () => {
     });
     for (const [candidate, reason] of [
       [root, "invalid_format"],
-      [alias, "invalid_format"],
+      ...(symbolicLinksAvailable ? [[alias, "invalid_format"] as const] : []),
       [join(root, "missing.exe"), "invalid_value"],
       [join(path, "child.exe"), "invalid_value"],
     ] as const) {

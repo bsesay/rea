@@ -1,15 +1,15 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { posix } from "node:path";
 import { expect, it, vi } from "vitest";
 
-import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
+import { createPosixTempDirectory } from "../../tests/fixtures/posixTempDirectory.js";
 import { readLinuxCgroupMemoryState } from "./LinuxCgroupMemory.js";
 import { OwnedFileHandle } from "../filesystem/OwnedFileHandle.js";
 import { RegularFileCleanupFailure } from "../filesystem/OwnedRegularFile.js";
 
 it("retains a failed kernel file close for the caller to retry", async () => {
-  const directory = await createTestTempDirectory("rea-cgroup-retained-");
-  const path = join(directory, "cgroup");
+  const directory = await createPosixTempDirectory("rea-cgroup-retained-");
+  const path = posix.join(directory, "cgroup");
   await writeFile(path, "0::/jobs/rea\n");
   const failure = new Error("close denied");
   const close = vi
@@ -59,14 +59,14 @@ const cgroupTree = async (
   membership = "0::/jobs/rea\n",
   mountRoot = "/jobs",
 ) => {
-  const root = await createTestTempDirectory("rea-cgroup-");
-  const mountPoint = join(root, "cgroup");
-  await mkdir(join(mountPoint, "rea"), { recursive: true });
+  const root = await createPosixTempDirectory("rea-cgroup-");
+  const mountPoint = posix.join(root, "cgroup");
+  await mkdir(posix.join(mountPoint, "rea"), { recursive: true });
   for (const [name, text] of Object.entries(files))
-    await writeFile(join(mountPoint, "rea", name), text);
-  const procCgroupPath = join(root, "proc-self-cgroup");
+    await writeFile(posix.join(mountPoint, "rea", name), text);
+  const procCgroupPath = posix.join(root, "proc-self-cgroup");
   await writeFile(procCgroupPath, membership);
-  const procMountInfoPath = join(root, "proc-self-mountinfo");
+  const procMountInfoPath = posix.join(root, "proc-self-mountinfo");
   await writeFile(
     procMountInfoPath,
     `${mountInfoRow(mountRoot, mountPoint)}\n`,
@@ -122,15 +122,15 @@ it("retains an unknown memory limit when the token is malformed", async () => {
 });
 
 it("selects the closest covering cgroup2 mount and decodes escaped mount paths", async () => {
-  const root = await createTestTempDirectory("rea-cgroup-mounts-");
-  const full = join(root, "full");
-  const subtree = join(root, "cgroup root");
-  await mkdir(join(full, "jobs", "rea"), { recursive: true });
-  await mkdir(join(subtree, "rea"), { recursive: true });
-  await writeFile(join(full, "jobs", "rea", "memory.events"), events(9));
-  await writeFile(join(subtree, "rea", "memory.events"), events(1));
-  const procCgroupPath = join(root, "proc-self-cgroup");
-  const procMountInfoPath = join(root, "proc-self-mountinfo");
+  const root = await createPosixTempDirectory("rea-cgroup-mounts-");
+  const full = posix.join(root, "full");
+  const subtree = posix.join(root, "cgroup root");
+  await mkdir(posix.join(full, "jobs", "rea"), { recursive: true });
+  await mkdir(posix.join(subtree, "rea"), { recursive: true });
+  await writeFile(posix.join(full, "jobs", "rea", "memory.events"), events(9));
+  await writeFile(posix.join(subtree, "rea", "memory.events"), events(1));
+  const procCgroupPath = posix.join(root, "proc-self-cgroup");
+  const procMountInfoPath = posix.join(root, "proc-self-mountinfo");
   const options = {
     platform: "linux" as const,
     procCgroupPath,
@@ -142,7 +142,7 @@ it("selects the closest covering cgroup2 mount and decodes escaped mount paths",
     [
       mountInfoRow("/", full),
       mountInfoRow("/jobs", subtree.replaceAll(" ", "\\040")),
-      mountInfoRow("/jobs/rea", join(root, "ignored"), "cgroup"),
+      mountInfoRow("/jobs/rea", posix.join(root, "ignored"), "cgroup"),
     ].join("\n"),
   );
   await expect(readLinuxCgroupMemoryState(options)).resolves.toMatchObject({
@@ -150,7 +150,7 @@ it("selects the closest covering cgroup2 mount and decodes escaped mount paths",
     oomKills: 1,
   });
 
-  await writeFile(join(subtree, "memory.events"), events(2));
+  await writeFile(posix.join(subtree, "memory.events"), events(2));
   await writeFile(procCgroupPath, "0::/jobs\n");
   await expect(readLinuxCgroupMemoryState(options)).resolves.toMatchObject({
     path: "/jobs",
@@ -164,7 +164,7 @@ it("selects the closest covering cgroup2 mount and decodes escaped mount paths",
     oomKills: 9,
   });
 
-  await writeFile(join(full, "memory.events"), events(3));
+  await writeFile(posix.join(full, "memory.events"), events(3));
   await writeFile(procCgroupPath, "0::/\n");
   await expect(readLinuxCgroupMemoryState(options)).resolves.toMatchObject({
     path: "/",
@@ -226,17 +226,17 @@ it("is unavailable without memory.events, a covering mount, cgroup v2, or Linux"
 });
 
 it("does not alias an undecodable cgroup path to a real replacement-character directory", async () => {
-  const root = await createTestTempDirectory("rea-cgroup-non-utf8-");
-  const group = join(root, "group-�");
-  const procCgroupPath = join(root, "proc-self-cgroup");
-  const procMountInfoPath = join(root, "proc-self-mountinfo");
+  const root = await createPosixTempDirectory("rea-cgroup-non-utf8-");
+  const group = posix.join(root, "group-�");
+  const procCgroupPath = posix.join(root, "proc-self-cgroup");
+  const procMountInfoPath = posix.join(root, "proc-self-mountinfo");
   const options = {
     platform: "linux" as const,
     procCgroupPath,
     procMountInfoPath,
   };
   await mkdir(group);
-  await writeFile(join(group, "memory.events"), events(12));
+  await writeFile(posix.join(group, "memory.events"), events(12));
   await writeFile(procMountInfoPath, mountInfoRow("/", root));
   const membership = "0::/group-�\n";
   await writeFile(procCgroupPath, membership);
@@ -256,17 +256,17 @@ it("does not alias an undecodable cgroup path to a real replacement-character di
 });
 
 it("uses valid cgroup mounts alongside unrelated non-UTF-8 mount records", async () => {
-  const root = await createTestTempDirectory("rea-cgroup-mount-encoding-");
-  const mount = join(root, "mount-�");
-  const procCgroupPath = join(root, "proc-self-cgroup");
-  const procMountInfoPath = join(root, "proc-self-mountinfo");
+  const root = await createPosixTempDirectory("rea-cgroup-mount-encoding-");
+  const mount = posix.join(root, "mount-�");
+  const procCgroupPath = posix.join(root, "proc-self-cgroup");
+  const procMountInfoPath = posix.join(root, "proc-self-mountinfo");
   const options = {
     platform: "linux" as const,
     procCgroupPath,
     procMountInfoPath,
   };
   await mkdir(mount);
-  await writeFile(join(mount, "memory.events"), events(3));
+  await writeFile(posix.join(mount, "memory.events"), events(3));
   await writeFile(procCgroupPath, "0::/\n");
   const valid = mountInfoRow("/", mount);
   const byte = Buffer.from([0xff]);

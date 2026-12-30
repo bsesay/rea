@@ -1,3 +1,4 @@
+import { symbolicLinksAvailable } from "../../tests/fixtures/symbolicLinks.js";
 import { BOUNDED_PRODUCER_LIMITS } from "../domain/producerResourceLimits.js";
 import { chmod, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -35,27 +36,30 @@ it("uses the shared 1 GiB ceiling for the Windows job memory limit", async () =>
   });
 });
 
-it("accepts selected limiter symlinks with different and whitespace-bearing basenames", async () => {
-  const root = await createTestTempDirectory("rea-prlimit-alias-");
-  const executable = join(root, "prlimit");
-  await writeFile(executable, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
-  for (const name of ["bounded-capture", " limiter", " limiter "]) {
-    const selected = join(root, name);
-    await symlink(executable, selected);
-    const bound = await preparePcapNativeBound(
-      "linux",
-      { REA_TSHARK_PRLIMIT_COMMAND: selected },
-      resources,
-      async (selection, args) => {
-        expect(selection.invocationPath).toBe(selected);
-        return probeResult(
-          args[0] === "--help" ? help : `${name} from util-linux 2.38.1\n`,
-        );
-      },
-    );
-    expect(bound.nativeBound.limiter?.command.invocationPath).toBe(selected);
-  }
-});
+it.runIf(symbolicLinksAvailable)(
+  "accepts selected limiter symlinks with different and whitespace-bearing basenames",
+  async () => {
+    const root = await createTestTempDirectory("rea-prlimit-alias-");
+    const executable = join(root, "prlimit");
+    await writeFile(executable, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+    for (const name of ["bounded-capture", " limiter", " limiter "]) {
+      const selected = join(root, name);
+      await symlink(executable, selected);
+      const bound = await preparePcapNativeBound(
+        "linux",
+        { REA_TSHARK_PRLIMIT_COMMAND: selected },
+        resources,
+        async (selection, args) => {
+          expect(selection.invocationPath).toBe(selected);
+          return probeResult(
+            args[0] === "--help" ? help : `${name} from util-linux 2.38.1\n`,
+          );
+        },
+      );
+      expect(bound.nativeBound.limiter?.command.invocationPath).toBe(selected);
+    }
+  },
+);
 
 it("attributes malformed limiter version output while retaining producer evidence", async () => {
   const root = await createTestTempDirectory("rea-prlimit-invalid-output-");

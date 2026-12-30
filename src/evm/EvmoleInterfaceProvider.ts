@@ -1079,10 +1079,12 @@ export class EvmoleInterfaceProvider implements EvmInterfacePort {
     this.#closing = true;
     this.#closePromise ??= this.#tail
       .then(async () => {
-        const [retirement, artifacts] = await Promise.allSettled([
-          this.#retire(),
+        // Close retained reply and marker descriptors before retiring their
+        // workspace. Windows cannot remove a directory with pending deletes.
+        const [artifacts] = await Promise.allSettled([
           this.#artifactScopeLease().release(),
         ]);
+        const [retirement] = await Promise.allSettled([this.#retire()]);
         const failures: AnalysisError[] = [];
         if (retirement.status === "rejected")
           failures.push(retainedCleanupFailure(retirement.reason));

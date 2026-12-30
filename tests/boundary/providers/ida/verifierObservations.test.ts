@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../../support/testWait.js";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -260,6 +261,7 @@ it.each([
   },
 ])(
   "checks real-verifier values for $empty / omitted more=$omitMore / oracles=$oracles",
+  { tags: ["long-running"] },
   async ({ empty, omitMore, oracles, passed }) => {
     const upstream = await fixture(empty, omitMore);
     let cleanupConfirmed = false;
@@ -295,7 +297,11 @@ it.each([
               : {}),
           },
         },
-        { timeoutMs: 90000, diagnosticBytes: 16384, acceptNonZeroExit: true },
+        {
+          timeoutMs: testWaitDeadline(),
+          diagnosticBytes: 16384,
+          acceptNonZeroExit: true,
+        },
       );
       cleanupConfirmed = true;
       const report = z

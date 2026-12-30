@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import type { Client } from "@modelcontextprotocol/client";
-import { expect, it } from "vitest";
+import { expect } from "vitest";
 
 import {
   HOME,
@@ -14,6 +14,7 @@ import { unknownTarget } from "../../../src/domain/targetIdentity.js";
 import type { DesktopApplicationCapture } from "../../../src/domain/desktop/desktopCapture.js";
 import {
   BUILD_REQUEST as REQUEST,
+  buildCaptureTest as it,
   buildCaptureFakes,
 } from "../../fixtures/buildCaptureFakes.js";
 import { callOk, startBuildComputer } from "../../fixtures/buildComputerMcp.js";

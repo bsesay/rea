@@ -241,37 +241,41 @@ const shownAfterEggsCapture = (): DesktopApplicationCapture => {
 };
 
 describe("exportDesktopApplication with several tasks and readers or screen judges", () => {
-  it("runs a later task's readers at its own end checkpoint", async () => {
-    const readBread = {
-      ...ADD_BREAD,
-      checks: [
-        {
-          id: "bread",
-          kind: "lines_present",
-          file: NOTE,
-          reader: "lines",
-          lines: ["bread"],
-        },
-      ],
-      readers: [LINES_READER],
-    };
-    const { result } = await exportSeveral(
-      [ADD_EGGS, readBread],
-      ["add-bread=end-add-bread"],
-    );
+  // Even a successful reader requires os.killpg for session cleanup.
+  it.skipIf(process.platform === "win32")(
+    "runs a later task's readers at its own end checkpoint",
+    async () => {
+      const readBread = {
+        ...ADD_BREAD,
+        checks: [
+          {
+            id: "bread",
+            kind: "lines_present",
+            file: NOTE,
+            reader: "lines",
+            lines: ["bread"],
+          },
+        ],
+        readers: [LINES_READER],
+      };
+      const { result } = await exportSeveral(
+        [ADD_EGGS, readBread],
+        ["add-bread=end-add-bread"],
+      );
 
-    if (result instanceof Error) throw result;
-    expect(result.normalized_result).toMatchObject({
-      tasks: [
-        { name: "add-eggs" },
-        {
-          name: "add-bread",
-          end_checkpoint: "end-add-bread",
-          failing_on_seed: ["bread"],
-        },
-      ],
-    });
-  });
+      if (result instanceof Error) throw result;
+      expect(result.normalized_result).toMatchObject({
+        tasks: [
+          { name: "add-eggs" },
+          {
+            name: "add-bread",
+            end_checkpoint: "end-add-bread",
+            failing_on_seed: ["bread"],
+          },
+        ],
+      });
+    },
+  );
 
   it("judges a later task's screen from the seed to its own end, past a file the task before it changed", async () => {
     const { result, directory } = await exportCapture(

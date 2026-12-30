@@ -1,7 +1,8 @@
-import { copyFile, lstat, mkdir, readFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { dirname } from "node:path";
 import { appendCallerPath } from "../filesystem/callerPath.js";
+import { lstatIfPresent } from "../filesystem/canonicalCallerPath.js";
 import { err, ok, type Result } from "../domain/result.js";
 import { parseSkillManifestMetadata } from "../domain/skillManifest.js";
 import { readBoundedFileBytes } from "../process/BoundedFileBytes.js";
@@ -325,7 +326,8 @@ const inspectSkillDirectory = async (
   path: string,
 ): Promise<Result<void, SkillPathIssue>> => {
   try {
-    const directory = await lstat(path);
+    const directory = await lstatIfPresent(path);
+    if (!directory) return ok(undefined);
     if (directory.isSymbolicLink())
       return err({
         path,
@@ -340,8 +342,6 @@ const inspectSkillDirectory = async (
       });
     return ok(undefined);
   } catch (cause: unknown) {
-    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT")
-      return ok(undefined);
     if (cause instanceof Error && "code" in cause && cause.code === "ENOTDIR")
       return err({
         path,

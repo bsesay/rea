@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../support/testWait.js";
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -27,7 +28,7 @@ it("analyzes direct returns after deep source without exhausting the default pro
     process.execPath,
     ["--input-type=module", "-e", script],
     {
-      timeout: 10_000,
+      timeout: testWaitDeadline(),
       // Bound the child heap while retaining Node's default stack size.
       env: {
         HOME: root,

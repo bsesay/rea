@@ -6,7 +6,7 @@ import {
   truncate,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 import { OwnedFileHandle } from "../filesystem/OwnedFileHandle.js";
@@ -31,7 +31,7 @@ import {
 it("bounds the system host's Hopper minimum-version plist read", async () => {
   const root = await createTestTempDirectory("rea-hopper-plist-input-");
   const app = join(root, "Hopper.app");
-  const plist = join(app, "Contents", "Info.plist");
+  const plist = posix.join(app, "Contents", "Info.plist");
   await mkdir(join(app, "Contents"), { recursive: true });
   await writeFile(
     plist,
@@ -93,7 +93,7 @@ it.skipIf(process.platform === "win32")(
 it("retains the system host's minimum-version plist descriptor until close can retry it", async () => {
   const root = await createTestTempDirectory("rea-hopper-plist-cleanup-");
   const app = join(root, "Hopper.app");
-  const plist = join(app, "Contents", "Info.plist");
+  const plist = posix.join(app, "Contents", "Info.plist");
   await mkdir(join(app, "Contents"), { recursive: true });
   await writeFile(
     plist,

@@ -1,13 +1,28 @@
 import { chmod, mkdir, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
 import {
   buildSecretsDirectory,
   listBuildSecretHandles,
   readBuildSecretFile,
 } from "./BuildSecretFiles.js";
+
+import { privateSecretMode } from "./BuildSecretFiles.fixture.js";
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    open: async (...args: Parameters<typeof actual.open>) => {
+      const file = await actual.open(...args);
+      if (typeof args[0] === "string" && basename(args[0]) !== "shared")
+        privateSecretMode(file);
+      return file;
+    },
+  };
+});
 
 // A made-up value, never a real credential.
 const VALUE = "e-Plum7-Kite-Throwaway-42";
@@ -36,17 +51,17 @@ describe("build secret files", () => {
   it("keeps secrets under the XDG config folder, or ~/.config without one", () => {
     expect(
       buildSecretsDirectory({ XDG_CONFIG_HOME: "/cfg", HOME: "/h" }, "linux"),
-    ).toBe("/cfg/rea/build-secrets");
+    ).toBe(join("/cfg", "rea", "build-secrets"));
     expect(
       buildSecretsDirectory({ XDG_CONFIG_HOME: "cfg", HOME: "/h" }, "linux"),
-    ).toBe("/h/.config/rea/build-secrets");
+    ).toBe(join("/h", ".config", "rea", "build-secrets"));
     expect(buildSecretsDirectory({ HOME: "/h" }, "linux")).toBe(
-      "/h/.config/rea/build-secrets",
+      join("/h", ".config", "rea", "build-secrets"),
     );
     // An absolute XDG_CONFIG_HOME decides the folder without consulting the
     // host account, which a Unix UID without a passwd entry cannot answer.
     expect(buildSecretsDirectory({ XDG_CONFIG_HOME: "/cfg" }, "linux")).toBe(
-      "/cfg/rea/build-secrets",
+      join("/cfg", "rea", "build-secrets"),
     );
   });
 
@@ -71,25 +86,30 @@ describe("build secret files", () => {
     });
   });
 
-  it("refuses a file others can read, a link, a missing file and a value it cannot type, never quoting the value", async () => {
+  it("refuses a file others can read, a missing file and a value it cannot type, never quoting the value", async () => {
     const directory = await folder({
       shared: { text: VALUE, mode: 0o640 },
       short: { text: "e-1234\n", mode: 0o600 },
       lines: { text: `${VALUE}\nmore\n`, mode: 0o600 },
-      master: { text: VALUE, mode: 0o600 },
     });
-    await symlink(join(directory, "master"), join(directory, "linked"));
     expect(await refusal(directory, "shared")).toContain("chmod 600");
-    expect(await refusal(directory, "linked")).toContain("symbolic link");
     expect(await refusal(directory, "absent")).toContain(
       join(directory, "absent"),
     );
     expect(await refusal(directory, "short")).toContain("8");
     expect(await refusal(directory, "lines")).toContain("control");
-    const linkedFolder = join(directory, "..", "linked-folder");
-    await symlink(directory, linkedFolder);
-    expect(await refusal(linkedFolder, "master")).toContain("symbolic link");
   });
+  it.skipIf(process.platform === "win32")(
+    "refuses a symbolic link to a secret file or folder",
+    async () => {
+      const directory = await folder({ master: { text: VALUE, mode: 0o600 } });
+      await symlink(join(directory, "master"), join(directory, "linked"));
+      expect(await refusal(directory, "linked")).toContain("symbolic link");
+      const linkedFolder = join(directory, "..", "linked-folder");
+      await symlink(directory, linkedFolder);
+      expect(await refusal(linkedFolder, "master")).toContain("symbolic link");
+    },
+  );
 
   it("lists the handles the folder holds, and none when it is missing", async () => {
     const directory = await folder({

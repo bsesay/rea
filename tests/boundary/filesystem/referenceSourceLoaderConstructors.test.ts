@@ -1,3 +1,4 @@
+import { noFollowOpenSupported } from "../../../src/reference/ReferenceSourceReaderValidate.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -41,7 +42,8 @@ const constructorSources = {
   "dep.cjs": "module.exports = {};",
 };
 
-it("retains constructor loader requests without inventing host authority", async () => {
+it("retains constructor loader requests without inventing host authority", async (context) => {
+  if (!noFollowOpenSupported()) context.skip();
   const root = await createTestTempDirectory("rea-reference-loader-new-");
   await Promise.all(
     Object.entries(constructorSources).map(([name, source]) =>
@@ -119,7 +121,8 @@ it("retains constructor loader requests without inventing host authority", async
   ).toBe(false);
 });
 
-it("indexes returned loader reads before publishing dependency edges", async () => {
+it("indexes returned loader reads before publishing dependency edges", async (context) => {
+  if (!noFollowOpenSupported()) context.skip();
   const root = await createTestTempDirectory("rea-returned-loader-reads-");
   const sources = {
     "unchanged.cjs": 'const box={load:require};(()=>box.load)()("./dep.cjs");',

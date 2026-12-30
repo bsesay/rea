@@ -47,7 +47,7 @@ const kunaEnvironment = (side: { directory: string; kuna: string }) => ({
 });
 
 describe("list-procedures feeds match-native-functions", () => {
-  cliTest(
+  cliTest.skipIf(process.platform === "win32")(
     "produces the inventory the matcher accepts, inline and through a bundle",
     async ({ cli }) => {
       const { root, left, right } = await createSides();
@@ -154,7 +154,7 @@ describe("list-procedures feeds match-native-functions", () => {
 });
 
 describe("match-native-functions inventory refusal", () => {
-  cliTest(
+  cliTest.skipIf(process.platform === "win32")(
     "names the inventory producer when a search result is selected",
     async ({ cli }) => {
       const { root, left } = await createSides();

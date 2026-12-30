@@ -415,6 +415,15 @@ it("passes required Windows runtime variables without inheriting unrelated value
 let ownership: PersistentOwnedProcessGroup;
 
 beforeEach(() => {
+  // Ownership baselines are optional on Windows. Supply the same test
+  // seam for the inspection failure cases on every host.
+  const host = ownershipObservation.systemProcessOwnershipHost;
+  if (!host.captureBaseline)
+    vi.spyOn(
+      ownershipObservation,
+      "systemProcessOwnershipHost",
+      "get",
+    ).mockReturnValue({ ...host, captureBaseline: vi.fn() });
   // Fake applications have no hook to announce a refused lock.
   vi.spyOn(electronActions, "watchSingleInstanceLockRefusal").mockReturnValue(
     new AbortController().signal,

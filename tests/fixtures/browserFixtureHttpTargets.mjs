@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
+import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import {
   closeVerifierResources,
@@ -121,11 +122,17 @@ await withVerifierCleanup(async () => {
       address,
       "Listener scope probe requires an owned non-loopback IPv4 interface",
     );
-    const nonLoopback = new URL(origin);
-    nonLoopback.hostname = address.address;
-    await assert.rejects(send(nonLoopback.href, ordinary), {
-      code: "ECONNREFUSED",
+    // Probe the TCP listener directly. On Windows, refusal can arrive
+    // after the HTTP fixture's response timeout.
+    const probe = connect({
+      host: address.address,
+      port: Number(new URL(origin).port),
     });
+    try {
+      await assert.rejects(once(probe, "connect"), { code: "ECONNREFUSED" });
+    } finally {
+      probe.destroy();
+    }
     console.log("storage: localhost served; non-loopback connection refused");
   }
   for (const target of [

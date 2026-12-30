@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { createTestTempDirectory } from "../../../tests/fixtures/temporaryDirectory.js";
+import { symbolicLinksAvailable } from "../../../tests/fixtures/symbolicLinks.js";
 import { renameOpenParent } from "../../../tests/fixtures/renameOpenParent.js";
 import { buildGodotPck } from "../../../tests/fixtures/godotPck.js";
 import { ArtifactResourceScope } from "../../resources/ArtifactResourceScope.js";
@@ -264,7 +265,7 @@ it.each(
   },
 );
 
-it.each(cases)(
+it.runIf(symbolicLinksAvailable).each(cases)(
   "rejects a retargeted selected path before publishing $format extraction",
   async ({ inputFormat, reader, bytes }) => {
     const directory = await createTestTempDirectory(

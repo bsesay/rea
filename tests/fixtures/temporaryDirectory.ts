@@ -1,6 +1,6 @@
 import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 
 import { onTestFinished } from "vitest";
 
@@ -19,12 +19,27 @@ import { removeTestWorkspace } from "../support/workspace/workspaceFixture.js";
  * directory for scaffolding it never used. Callers that do need a home or XDG
  * tree should call `createTestWorkspace` directly.
  */
-export const createTestTempDirectory = async (
+export const createTestTempDirectory = (prefix: string): Promise<string> =>
+  createUnder(tmpdir(), prefix);
+
+// A drive-relative spelling can only refer to the working volume.
+export const createWorkingDriveTempDirectory = (
   prefix: string,
 ): Promise<string> => {
+  const temp = tmpdir();
+  return createUnder(
+    process.platform === "win32" &&
+      parse(temp).root !== parse(process.cwd()).root
+      ? process.cwd()
+      : temp,
+    prefix,
+  );
+};
+
+const createUnder = async (parent: string, prefix: string): Promise<string> => {
   const canonicalDirectory = await realpath(
     await mkdtemp(
-      join(await realpath(tmpdir()), normalizeTestTemporaryPrefix(prefix)),
+      join(await realpath(parent), normalizeTestTemporaryPrefix(prefix)),
     ),
   );
   onTestFinished(async () => {

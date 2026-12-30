@@ -1,3 +1,4 @@
+import { pythonCommand } from "../../fixtures/pythonCommand.js";
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -130,9 +131,13 @@ const verifierFolder = async (
 
 const verify = async (scenario: Record<string, unknown>) => {
   const run = await verifierFolder(scenario);
-  const { stdout } = await execute("python3", ["-c", DRIVER, run.verifier], {
-    env: run.env,
-  });
+  const { stdout } = await execute(
+    pythonCommand,
+    ["-c", DRIVER, run.verifier],
+    {
+      env: run.env,
+    },
+  );
   return {
     results: JSON.parse(stdout) as {
       id: string;
@@ -213,7 +218,7 @@ it("judges a screenshot it is given when run as a script, as REA's witness runs 
   const image = join(run.folder, "shot.jpg");
   await writeFile(image, Buffer.from("screen"));
   const { stdout } = await execute(
-    "python3",
+    pythonCommand,
     [run.verifier, "judge", JSON.stringify(CHECK), image],
     { env: run.env },
   );

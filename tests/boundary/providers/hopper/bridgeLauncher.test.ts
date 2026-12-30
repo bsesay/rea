@@ -912,7 +912,10 @@ it("ordinary executable launches pass a verified private image with configured l
   const selected = Buffer.from("MZ selected image");
   await writeFile(targetPath, selected);
   const launcher = new HopperApplicationLauncher({
-    environment: {},
+    environment:
+      process.platform === "win32"
+        ? { SystemRoot: process.env.SystemRoot }
+        : {},
     launcherPath: process.execPath,
     targetPath,
     targetKind: "executable",

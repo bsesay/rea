@@ -28,7 +28,7 @@ describe.each(["vscode", "copilot_cli", "opencode", "commandcode"])(
       "preflights, configures, and reads back prefix %j in an isolated home",
       async (bom) => {
         const home = await createTestTempDirectory("rea-client-config-bom-");
-        const client = supportedClients(home, "linux", {}).find(
+        const client = supportedClients(home, process.platform, {}).find(
           (candidate) => candidate.name === name,
         );
         if (client?.format === undefined) throw new Error(`missing ${name}`);
@@ -91,7 +91,7 @@ describe.each(["vscode", "copilot_cli", "opencode", "commandcode"])(
           home,
           currentCommandPath,
           {
-            platform: "linux",
+            platform: process.platform,
             environment: {},
           },
         );

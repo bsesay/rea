@@ -6,7 +6,7 @@ import {
   readFile,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { promisify } from "node:util";
 
 import { describe, expect, it } from "vitest";
@@ -139,7 +139,9 @@ describe("macOS Hopper publisher verification", () => {
     await expect(failure).rejects.toBeInstanceOf(TypeError);
     // The refusal names the key and the exact plist it read.
     await expect(failure).rejects.toThrow("LSMinimumSystemVersion");
-    await expect(failure).rejects.toThrow(join(app, "Contents", "Info.plist"));
+    await expect(failure).rejects.toThrow(
+      posix.join(app, "Contents", "Info.plist"),
+    );
   });
 
   it("discloses the exact code requirement the installer enforces", () => {

@@ -304,7 +304,7 @@ const traeUserDirectory = ({
     return join(windowsAppDataRoots(home, env).roaming, "Trae", "User");
   if (platform === "darwin")
     return join(home, "Library", "Application Support", "Trae", "User");
-  return join(xdgConfigHomeOrDefault({ home, env }), "Trae", "User");
+  return join(xdgConfigHomeOrDefault({ home, env, platform }), "Trae", "User");
 };
 
 /** Windows packaging decides which file Claude Desktop reads; see its resolver. */
@@ -343,8 +343,12 @@ const claudeCodeManagedPaths = ({
 const claudeCodeConfigDirectory = ({ home, env }: ClientPathContext): string =>
   env.CLAUDE_CONFIG_DIR || home;
 
-const claudeCodeMarkerDirectory = ({ home, env }: ClientPathContext): string =>
-  env.CLAUDE_CONFIG_DIR || join(home, ".claude");
+const claudeCodeMarkerDirectory = ({
+  home,
+  env,
+  platform,
+}: ClientPathContext): string =>
+  env.CLAUDE_CONFIG_DIR || appendCallerPath(home, ".claude", platform);
 
 const codexDirectory = ({ home, env }: ClientPathContext): string =>
   env.CODEX_HOME || join(home, ".codex");
@@ -604,9 +608,17 @@ export const SUPPORTED_CLIENT_DEFINITIONS = [
     },
     displayName: "Claude Code",
     skillPath: (context: ClientPathContext) =>
-      join(claudeCodeMarkerDirectory(context), "skills"),
+      appendCallerPath(
+        claudeCodeMarkerDirectory(context),
+        "skills",
+        context.platform,
+      ),
     configPath: (context: ClientPathContext) =>
-      join(claudeCodeConfigDirectory(context), ".claude.json"),
+      appendCallerPath(
+        claudeCodeConfigDirectory(context),
+        ".claude.json",
+        context.platform,
+      ),
     markerPath: claudeCodeMarkerDirectory,
     format: "claude_code",
   }),
@@ -958,7 +970,7 @@ export const SUPPORTED_CLIENT_DEFINITIONS = [
     },
     displayName: "Pi",
     configPath: (context: ClientPathContext) =>
-      (context.platform === "win32" ? win32 : { join }).join(
+      (context.platform === "win32" ? win32 : posix).join(
         piAgentDirectory(context),
         "mcp.json",
       ),
@@ -1095,7 +1107,11 @@ export const SUPPORTED_CLIENT_DEFINITIONS = [
     registrationConnection: { kind: "cline" },
     displayName: "Cline VS Code extension",
     configPath: (context: ClientPathContext) =>
-      join(clineVscodeSettingsDirectory(context), "cline_mcp_settings.json"),
+      appendCallerPath(
+        clineVscodeSettingsDirectory(context),
+        "cline_mcp_settings.json",
+        context.platform,
+      ),
     markerPath: clineVscodeSettingsDirectory,
     format: "json",
   }),
@@ -1104,9 +1120,10 @@ export const SUPPORTED_CLIENT_DEFINITIONS = [
     registrationConnection: { kind: "cline" },
     displayName: "Cline in VS Code Insiders",
     configPath: (context: ClientPathContext) =>
-      join(
+      appendCallerPath(
         clineSettingsDirectory("Code - Insiders")(context),
         "cline_mcp_settings.json",
+        context.platform,
       ),
     markerPath: clineSettingsDirectory("Code - Insiders"),
     format: "json",
@@ -1116,9 +1133,10 @@ export const SUPPORTED_CLIENT_DEFINITIONS = [
     registrationConnection: { kind: "cline" },
     displayName: "Cline in VSCodium",
     configPath: (context: ClientPathContext) =>
-      join(
+      appendCallerPath(
         clineSettingsDirectory("VSCodium")(context),
         "cline_mcp_settings.json",
+        context.platform,
       ),
     markerPath: clineSettingsDirectory("VSCodium"),
     format: "json",
@@ -1128,9 +1146,10 @@ export const SUPPORTED_CLIENT_DEFINITIONS = [
     registrationConnection: { kind: "cline" },
     displayName: "Cline in Cursor",
     configPath: (context: ClientPathContext) =>
-      join(
+      appendCallerPath(
         clineSettingsDirectory("Cursor")(context),
         "cline_mcp_settings.json",
+        context.platform,
       ),
     markerPath: clineSettingsDirectory("Cursor"),
     format: "json",
@@ -1140,9 +1159,10 @@ export const SUPPORTED_CLIENT_DEFINITIONS = [
     registrationConnection: { kind: "cline" },
     displayName: "Cline in Windsurf",
     configPath: (context: ClientPathContext) =>
-      join(
+      appendCallerPath(
         clineSettingsDirectory("Windsurf")(context),
         "cline_mcp_settings.json",
+        context.platform,
       ),
     markerPath: clineSettingsDirectory("Windsurf"),
     format: "json",

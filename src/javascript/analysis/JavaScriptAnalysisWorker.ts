@@ -492,21 +492,17 @@ export class JavaScriptAnalysisWorker {
           continue;
         }
         if (response.kind === "failure") {
+          const error = this.#protocolFailure(file.path, response, this.#phase);
+          // Keep fatal failures latched through error selection: an abort may
+          // have arrived between dequeue and this continuation.
+          if (response.reason !== "resource") throw error;
           if (
             this.#primaryFailure?.kind === "protocol" &&
             this.#primaryFailure.id === response.id
           )
             this.#primaryFailure = undefined;
-          if (response.reason === "resource") {
-            result = err({
-              javascript,
-              module,
-              projection,
-              error: this.#protocolFailure(file.path, response, this.#phase),
-            });
-            break;
-          }
-          throw this.#protocolFailure(file.path, response, this.#phase);
+          result = err({ javascript, module, projection, error });
+          break;
         }
         if (javascript === null)
           throw new AnalysisOutputError(

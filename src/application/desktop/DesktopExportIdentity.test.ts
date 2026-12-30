@@ -1,5 +1,5 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -105,7 +105,10 @@ const bundleFiles = async (directory: string) => {
   const files = new Map<string, string>();
   for (const entry of entries.filter((candidate) => candidate.isFile())) {
     const path = join(entry.parentPath, entry.name);
-    files.set(relative(directory, path), await readFile(path, "latin1"));
+    files.set(
+      relative(directory, path).split(sep).join("/"),
+      await readFile(path, "latin1"),
+    );
   }
   return files;
 };

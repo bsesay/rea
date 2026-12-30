@@ -6,6 +6,9 @@ import {
 } from "../../../src/process/ProviderProcess.js";
 
 const hostEnvironment = {
+  ...(process.platform === "win32"
+    ? { SystemRoot: process.env.SystemRoot }
+    : {}),
   PATH: "host-search-path",
   REA_CASE_TEST: "host-case",
   REA_EMPTY_TEST: "host-empty",

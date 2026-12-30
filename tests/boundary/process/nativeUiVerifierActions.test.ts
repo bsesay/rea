@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
@@ -49,7 +49,7 @@ registerHooks({resolve(specifier,context,next){if(context.parentURL?.endsWith('/
       process.execPath,
       [
         "--import",
-        join(directory, "hook.mjs"),
+        pathToFileURL(join(directory, "hook.mjs")).href,
         fileURLToPath(
           new URL("../../../scripts/verify-native-ui.mjs", import.meta.url),
         ),

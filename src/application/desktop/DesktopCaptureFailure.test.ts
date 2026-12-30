@@ -309,7 +309,7 @@ describe("projectFailure", () => {
             environment: {
               HOME: root,
               DISPLAY: ":controlled",
-              REA_XPROP_COMMAND: process.execPath,
+              REA_XPROP_COMMAND: process.execPath.replaceAll("\\", "/"),
             },
             nextRequest: () => undefined,
             report: async () => {

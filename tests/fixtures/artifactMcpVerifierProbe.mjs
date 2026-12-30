@@ -114,6 +114,9 @@ async function reconnect() {
       ],
       hostEnvironment: {
         PATH: process.env.PATH ?? "/usr/bin:/bin",
+        ...(process.platform === "win32"
+          ? { SystemRoot: process.env.SystemRoot }
+          : {}),
         REA_LOG_LEVEL: "silent",
       },
       expectedCommand: null,

@@ -29,6 +29,7 @@ import {
   readerCommand,
 } from "../../../src/domain/desktop/appTaskReaders.js";
 import { appStateViews } from "../../../src/domain/desktop/appStateViews.js";
+import { pythonCommand } from "../../fixtures/pythonCommand.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
 /** The protocol client calls the verifier makes, replaced so it reads the given views. */
@@ -245,7 +246,7 @@ const runVerifier = async (
   // same way even when the host's default pipe encoding differs.
   return JSON.parse(
     execFileSync(
-      "python3",
+      pythonCommand,
       ["-I", "-B", "-X", "utf8", "-c", DRIVER, folder, verifier],
       {
         input: JSON.stringify({

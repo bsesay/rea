@@ -193,11 +193,6 @@ const createBuildCacheFixture = async (): Promise<string> => {
   const paths = [
     ...(process.platform === "win32"
       ? [
-          "src/windows/WindowsOwnedProcess.ts",
-          "src/process/RuntimeControlUnavailableError.ts",
-          "src/domain/analysisErrorCore.ts",
-          "src/domain/analysisErrorBase.ts",
-          "src/windows/WindowsNativeLoader.ts",
           "native/windows/build/manifest.json",
           "native/windows/build/rea-windows-x64.node",
         ]
@@ -220,6 +215,9 @@ const createBuildCacheFixture = async (): Promise<string> => {
   // The check and the package scripts it runs spawn these entry points.
   await copyScriptsWithImports(
     [
+      ...(process.platform === "win32"
+        ? ["src/windows/WindowsOwnedProcess.ts"]
+        : []),
       "scripts/check-dependency-install.mjs",
       "scripts/run-turbo.mjs",
       "scripts/run-typescript.mjs",

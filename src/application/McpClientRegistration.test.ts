@@ -15,6 +15,7 @@ import {
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { symbolicLinksAvailable } from "../../tests/fixtures/symbolicLinks.js";
 import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
 import { phaseGate } from "../../tests/support/lifecycleHarness.js";
 import { ok } from "../domain/result.js";
@@ -452,7 +453,9 @@ describe("Selected argv and client metadata preservation", () => {
       },
     });
     expect(await readFile(`${path}.rea.backup`, "utf8")).toBe(original);
-    expect((await stat(`${path}.rea.backup`)).mode & 0o777).toBe(0o600);
+    const backup = await lstat(`${path}.rea.backup`);
+    expect(backup.isFile()).toBe(true);
+    if (process.platform !== "win32") expect(backup.mode & 0o777).toBe(0o600);
     expect(
       (await readdir(directory)).some((name) =>
         name.startsWith(".rea-config-"),
@@ -525,18 +528,23 @@ describe("Selected argv and client metadata preservation", () => {
       '{"theme":"first"}',
     );
   });
-  it("refuses malformed UTF-8 and an occupied backup without replacing source facts", async () => {
+  it("refuses malformed UTF-8 without replacing source facts", async () => {
     const { path, directory } = await settingsFixture();
     const invalid = Buffer.from([0x7b, 0xff, 0x7d]);
     await writeFile(path, invalid);
     expect((await register(path, launcher)).ok).toBe(false);
     expect((await readFile(path)).equals(invalid)).toBe(true);
     expect(await readdir(directory)).toEqual(["settings.json"]);
-    await writeFile(path, "{}");
-    await symlink(path, `${path}.rea.backup`);
-    expect((await register(path, launcher)).ok).toBe(false);
-    expect(await readFile(path, "utf8")).toBe("{}");
   });
+  it.skipIf(!symbolicLinksAvailable)(
+    "refuses an occupied symlink backup without replacing source facts",
+    async () => {
+      const { path } = await settingsFixture("{}");
+      await symlink(path, `${path}.rea.backup`);
+      expect((await register(path, launcher)).ok).toBe(false);
+      expect(await readFile(path, "utf8")).toBe("{}");
+    },
+  );
 });
 
 describe("Registration cancellation and mixed outcomes", () => {
@@ -871,17 +879,20 @@ describe("Client registration publication recovery", () => {
     }
   });
 
-  it("resolves an owned configuration symlink to its selected file", async () => {
-    const { path, directory } = await settingsFixture("{}");
-    const alias = join(directory, "alias.json");
-    await symlink(path, alias);
-    const result = await register(alias, launcher);
-    expect(result.ok).toBe(true);
-    expect(
-      JSON.parse(await readFile(path, "utf8"))["amp.mcpServers"].rea,
-    ).toEqual(launcher);
-    expect(await readFile(alias, "utf8")).toBe(await readFile(path, "utf8"));
-  });
+  it.skipIf(!symbolicLinksAvailable)(
+    "resolves an owned configuration symlink to its selected file",
+    async () => {
+      const { path, directory } = await settingsFixture("{}");
+      const alias = join(directory, "alias.json");
+      await symlink(path, alias);
+      const result = await register(alias, launcher);
+      expect(result.ok).toBe(true);
+      expect(
+        JSON.parse(await readFile(path, "utf8"))["amp.mcpServers"].rea,
+      ).toEqual(launcher);
+      expect(await readFile(alias, "utf8")).toBe(await readFile(path, "utf8"));
+    },
+  );
 });
 
 it("refuses a semantic no-op when the admitted file was replaced with identical bytes", async () => {

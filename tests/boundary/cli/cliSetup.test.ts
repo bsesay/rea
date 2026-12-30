@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { createVerifierCommands } from "../../../scripts/lib/verify-commands.mjs";
 import { withVerifierCleanup } from "../../../scripts/lib/verifier-cleanup.mjs";
 import {
@@ -421,7 +422,7 @@ describe("TTY setup dry run", () => {
       ]);
 
       expect(exitCode, output).toBe(0);
-      expect(output.trim()).toMatch(document);
+      expect(stripVTControlCharacters(output).trim()).toMatch(document);
       expect(output).not.toContain("Dry run complete. No changes were made.");
     },
   );
@@ -655,7 +656,10 @@ describe("interactive setup journey", () => {
         actions[2],
       ],
     );
-    const preflight = result.output.split(approvalPrompt, 1)[0];
+    const preflight = stripVTControlCharacters(result.output).split(
+      approvalPrompt,
+      1,
+    )[0];
     expect(preflight).toContain("UPDATE  Codex");
     expect(preflight).toMatch(/\/isolated\/\.codex\/config\.toml\r?\n/u);
     expect(preflight).toContain("backup: /isolated/.codex/config.toml.bak");

@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../support/testWait.js";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { isCallToolResult } from "@modelcontextprotocol/server";
@@ -83,7 +84,7 @@ it("preserves advertised schemas and handler meaning when presentation order cha
     },
     {
       // A prepared catalog run needed about 32s on two CPU cores.
-      timeoutMs: 60_000,
+      timeoutMs: testWaitDeadline(),
       diagnosticBytes: 16 * 1024 * 1024,
     },
     { signal: cancellation.signal },

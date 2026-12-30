@@ -15,6 +15,7 @@ import {
 
 import {
   findsNoExecutable,
+  fixtureCommandPort,
   TestReverseEngineeringService as ReverseEngineeringService,
 } from "../support/reverseEngineeringService.js";
 import {
@@ -27,7 +28,6 @@ import {
   POST_RUN_ARTIFACT_UNREADABLE,
   postRunArtifactDigestDeadline,
 } from "../../src/application/reverse/ReverseEngineeringService.js";
-import { createReverseEngineeringCommandPort } from "../../src/composition/reverseEngineering.js";
 import { objdumpCommand } from "../../src/objdump/ObjdumpCommand.js";
 import {
   OwnedCommandFailure,
@@ -105,7 +105,7 @@ it("records pathless objdump architecture support as provider capability evidenc
   expect(objdumpCommand({ operation: "architectures" })).toEqual(["-i"]);
   const digest = vi.fn(async () => "a".repeat(64));
   const service = new CoreReverseEngineeringService({
-    commands: createReverseEngineeringCommandPort(process.env),
+    commands: fixtureCommandPort(process.env),
     digest,
     processes: {
       lookup: findsNoExecutable,
@@ -152,7 +152,7 @@ it("uses the host environment when the service environment is omitted", async ()
   process.env[key] = "host-value";
   let observedEnvironment: NodeJS.ProcessEnv | undefined;
   const service = new CoreReverseEngineeringService({
-    commands: createReverseEngineeringCommandPort(process.env),
+    commands: fixtureCommandPort(process.env),
     processes: {
       lookup: findsNoExecutable,
       runOwned: async (spawn) => {
@@ -562,7 +562,7 @@ it("relays caller cancellation to the admitted provider signal", async () => {
   });
   let providerSignal: AbortSignal | undefined;
   const service = new CoreReverseEngineeringService({
-    commands: createReverseEngineeringCommandPort(process.env),
+    commands: fixtureCommandPort(process.env),
     processes: {
       lookup: findsNoExecutable,
       runOwned: async (_spawn, _limits, options) => {
@@ -624,7 +624,7 @@ it("passes an AbortSignal-like caller value through without relaying it", async 
     },
   );
   const service = new CoreReverseEngineeringService({
-    commands: createReverseEngineeringCommandPort(process.env),
+    commands: fixtureCommandPort(process.env),
     digest,
     processes: { lookup: findsNoExecutable, runOwned },
   });
@@ -1141,7 +1141,7 @@ it("retains a capability failure when its injected owned runner also reports inc
     expect(first.error._tag).toBe("AnalysisCapabilityUnavailableError");
     expect(first.error).toBeInstanceOf(AnalysisCapabilityUnavailableError);
     // The selected executable, as the command port resolves it here.
-    const selected = createReverseEngineeringCommandPort(process.env).rizin({
+    const selected = fixtureCommandPort(process.env).rizin({
       path,
       command: "iI",
     });

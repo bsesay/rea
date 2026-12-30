@@ -1,3 +1,4 @@
+import { noFollowOpenSupported } from "../../../src/reference/ReferenceSourceReaderValidate.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -7,7 +8,7 @@ import { historicalSourceGraphSchema } from "../../../src/domain/referenceSource
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import { cliTest } from "../../support/cli/cliFixture.js";
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "preserves exact historical dynamic and exported import-equals edges",
   async ({ cli }) => {
     const root = await createTestTempDirectory("rea-reference-exact-imports-");

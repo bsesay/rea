@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -11,7 +12,8 @@ it("requires the default Flutter AOT result to belong to the identified ABI set"
       process.execPath,
       [
         "--import",
-        resolve("tests/fixtures/flutterVerifierPreload.mjs"),
+        pathToFileURL(resolve("tests/fixtures/flutterVerifierPreload.mjs"))
+          .href,
         "scripts/verify-flutter.mjs",
         "--apk",
         "/tmp/fixture.apk",

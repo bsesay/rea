@@ -19,6 +19,19 @@ cliTest(
     const result = await cli.run({
       arguments: ["import-reference-source", root, "--json"],
     });
+    if (process.platform === "win32") {
+      // Reference import requires safe no-follow opens on the host.
+      expect(result.exitCode).toBe(1);
+      expect(result.json).toMatchObject({
+        code: "capability_unavailable",
+        details: {
+          provider_id: "filesystem",
+          operation: "import_reference_source",
+          diagnostics: { reference_source_code: "unsupported" },
+        },
+      });
+      return;
+    }
     expect(result.exitCode, result.stderr).toBe(0);
     const graph = historicalSourceGraphSchema.parse(result.json);
     for (const [path, language] of [

@@ -1,13 +1,15 @@
+import { pythonCommand } from "../../fixtures/pythonCommand.js";
 import { execFileSync } from "node:child_process";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
-describe("agentenv capture launch", () => {
+// The capture controller creates a POSIX FIFO before attempting the launch.
+describe.skipIf(process.platform === "win32")("agentenv capture launch", () => {
   it("records an exit when the capture process never starts, so stop does not wait", async () => {
     const root = await createTestTempDirectory("agentenv-capture-");
     const bin = join(root, "bin");
@@ -29,7 +31,7 @@ module.start({"work": sys.argv[2], "capture": sys.argv[3], "desktop_entry": "not
 print(json.dumps({"exit": module._exit_code(sys.argv[3]), "control": os.path.exists(os.path.join(sys.argv[3], "control"))}))
 `;
     const output = execFileSync(
-      "python3",
+      pythonCommand,
       [
         "-I",
         "-B",
@@ -42,7 +44,10 @@ print(json.dumps({"exit": module._exit_code(sys.argv[3]), "control": os.path.exi
         capture,
       ],
       {
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+        env: {
+          ...process.env,
+          PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+        },
         encoding: "utf8",
       },
     );

@@ -53,7 +53,8 @@ processTest(
       "rea-ghidra-fixture-publication-",
     );
     const endpointPath = join(root, "endpoint.json");
-    const pending = `${endpointPath}.pending`;
+    const pending =
+      process.platform === "win32" ? endpointPath : `${endpointPath}.pending`;
     await writeFile(pending, "previous selected evidence");
     const result = await processes.run(process.execPath, [ghidra], {
       env: {
@@ -74,6 +75,8 @@ processTest(
     expect(result.stderr).toContain("EEXIST");
     expect(result.stderr).toContain(pending);
     expect(await readFile(pending, "utf8")).toBe("previous selected evidence");
-    await expect(stat(endpointPath)).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(
+      stat(pending === endpointPath ? `${endpointPath}.pending` : endpointPath),
+    ).rejects.toMatchObject({ code: "ENOENT" });
   },
 );

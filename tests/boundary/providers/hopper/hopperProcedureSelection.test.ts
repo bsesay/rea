@@ -1,3 +1,4 @@
+import { pythonCommand } from "../../../fixtures/pythonCommand.js";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -39,7 +40,7 @@ beforeAll(async () => {
     new URL("../../../../bridge/hopper_bridge.py", import.meta.url),
   );
   const { stdout } = await promisify(execFile)(
-    "python3",
+    pythonCommand,
     ["-I", "-S", fixture, bridge],
     { timeout: 3_000 },
   );

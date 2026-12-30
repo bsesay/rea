@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
+import { privateSecretMode } from "./BuildSecretFiles.fixture.js";
 import { DesktopBuildSecrets } from "../application/desktop/DesktopBuildSecrets.js";
 import {
   phaseGate,
@@ -24,6 +25,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     ...actual,
     open: async (...args: Parameters<typeof actual.open>) => {
       const file = await actual.open(...args);
+      privateSecretMode(file);
       const held = hold.next;
       if (
         held !== undefined &&

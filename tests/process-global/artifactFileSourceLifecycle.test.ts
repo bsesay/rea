@@ -235,6 +235,8 @@ it.each(carriers)(
       const replacement = join(dirname(path), "replacement.bin");
       const replacementBytes = carrier.bytes("replacement source\n");
       await writeFile(replacement, replacementBytes);
+      if (process.platform === "win32")
+        await rename(path, join(dirname(path), "displaced.bin"));
       await rename(replacement, path);
       reader = carrier.reader(path, {
         handle,

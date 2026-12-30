@@ -9,7 +9,7 @@ import { cliTest } from "../../support/cli/cliFixture.js";
 import { fakeKunaCalls, writeFakeKuna } from "../providers/kuna/fakeKuna.js";
 
 describe("one-shot --snapshot replay disclosure", () => {
-  cliTest(
+  cliTest.skipIf(process.platform === "win32")(
     "says when a provider's live answer is saved but will not replay",
     async ({ cli }) => {
       const root = await createTestTempDirectory("rea-snapshot-live-cli-");

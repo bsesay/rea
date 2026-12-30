@@ -36,6 +36,7 @@ import {
 } from "../resources/index.js";
 import { OwnedFileHandle } from "../filesystem/OwnedFileHandle.js";
 import { RegularFileCleanupFailure } from "../filesystem/OwnedRegularFile.js";
+import { symbolicLinksAvailable } from "../../tests/fixtures/symbolicLinks.js";
 import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
 import {
   putOciBlob,
@@ -296,36 +297,39 @@ it("records a size mismatch as a finding", async () => {
   );
 });
 
-it("records a symlinked blob as a finding and does not follow it", async () => {
-  const root = await createTestTempDirectory("rea-oci-symlink-");
-  const written = await writeOciImageLayoutFixture(root);
-  const parsed = parseOciDigest(written.layerDigest);
-  if (parsed === undefined) throw new Error("expected sha256 layer digest");
-  const blobPath = join(root, "blobs", parsed.algorithm, parsed.hex);
-  const target = join(root, "blobs", parsed.algorithm, `${parsed.hex}.real`);
-  await writeFile(target, await readFile(blobPath));
-  await unlink(blobPath);
-  await symlink(target, blobPath);
-  const report = await inspectLayout(root);
-  expect(report.findings).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        kind: "symlink_blob",
-        digest: written.layerDigest,
-      }),
-    ]),
-  );
-  const blob = report.blobs.find(
-    (entry) => entry.digest === written.layerDigest,
-  );
-  expect(blob).toMatchObject({
-    kind: "symlink",
-    present: false,
-    hashed: false,
-  });
-  // The layer was not hashed, so the inventory is not complete.
-  expect(report.coverage.status).toBe("partial");
-});
+it.runIf(symbolicLinksAvailable)(
+  "records a symlinked blob as a finding and does not follow it",
+  async () => {
+    const root = await createTestTempDirectory("rea-oci-symlink-");
+    const written = await writeOciImageLayoutFixture(root);
+    const parsed = parseOciDigest(written.layerDigest);
+    if (parsed === undefined) throw new Error("expected sha256 layer digest");
+    const blobPath = join(root, "blobs", parsed.algorithm, parsed.hex);
+    const target = join(root, "blobs", parsed.algorithm, `${parsed.hex}.real`);
+    await writeFile(target, await readFile(blobPath));
+    await unlink(blobPath);
+    await symlink(target, blobPath);
+    const report = await inspectLayout(root);
+    expect(report.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "symlink_blob",
+          digest: written.layerDigest,
+        }),
+      ]),
+    );
+    const blob = report.blobs.find(
+      (entry) => entry.digest === written.layerDigest,
+    );
+    expect(blob).toMatchObject({
+      kind: "symlink",
+      present: false,
+      hashed: false,
+    });
+    // The layer was not hashed, so the inventory is not complete.
+    expect(report.coverage.status).toBe("partial");
+  },
+);
 
 it("reports partial coverage when a referenced layer is a directory", async () => {
   const root = await createTestTempDirectory("rea-oci-directory-layer-");
@@ -350,29 +354,32 @@ it("reports partial coverage when a referenced layer is a directory", async () =
   expect(report.coverage.status).toBe("partial");
 });
 
-it("reports partial coverage when a referenced config is a symlink", async () => {
-  const root = await createTestTempDirectory("rea-oci-symlink-config-");
-  const written = await writeOciImageLayoutFixture(root);
-  const parsed = parseOciDigest(written.configDigest);
-  if (parsed === undefined) throw new Error("expected sha256 config digest");
-  const blobPath = join(root, "blobs", parsed.algorithm, parsed.hex);
-  const target = join(root, "blobs", parsed.algorithm, `${parsed.hex}.real`);
-  await writeFile(target, await readFile(blobPath));
-  await unlink(blobPath);
-  await symlink(target, blobPath);
-  const report = await inspectLayout(root);
-  expect(report.findings).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        kind: "symlink_blob",
-        digest: written.configDigest,
-      }),
-    ]),
-  );
-  expect(report.coverage.status).toBe("partial");
-});
+it.runIf(symbolicLinksAvailable)(
+  "reports partial coverage when a referenced config is a symlink",
+  async () => {
+    const root = await createTestTempDirectory("rea-oci-symlink-config-");
+    const written = await writeOciImageLayoutFixture(root);
+    const parsed = parseOciDigest(written.configDigest);
+    if (parsed === undefined) throw new Error("expected sha256 config digest");
+    const blobPath = join(root, "blobs", parsed.algorithm, parsed.hex);
+    const target = join(root, "blobs", parsed.algorithm, `${parsed.hex}.real`);
+    await writeFile(target, await readFile(blobPath));
+    await unlink(blobPath);
+    await symlink(target, blobPath);
+    const report = await inspectLayout(root);
+    expect(report.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "symlink_blob",
+          digest: written.configDigest,
+        }),
+      ]),
+    );
+    expect(report.coverage.status).toBe("partial");
+  },
+);
 
-it.each([["blobs"], ["blobs/sha256"]])(
+it.runIf(symbolicLinksAvailable).each([["blobs"], ["blobs/sha256"]])(
   "reports a symlinked %s directory as unexamined, not empty",
   async (linked) => {
     const root = await createTestTempDirectory("rea-oci-symlink-blob-dir-");
@@ -1911,7 +1918,7 @@ it("checks declared sizes and records observed_size for unsupported-digest blobs
   });
 });
 
-it("reports missing and symlinked unsupported-digest blobs as presence defects", async () => {
+it("reports missing unsupported-digest blobs as presence defects", async () => {
   const missingRoot = await createTestTempDirectory("rea-oci-sha1-missing-");
   const missing = await writeSha1LayerLayout(missingRoot, 5);
   await unlink(join(missingRoot, "blobs", "sha1", missing.hex));
@@ -1932,85 +1939,97 @@ it("reports missing and symlinked unsupported-digest blobs as presence defects",
   expect(
     missingReport.blobs.find((blob) => blob.digest === missing.digest),
   ).toMatchObject({ kind: "missing", present: false });
+});
 
-  const linkRoot = await createTestTempDirectory("rea-oci-sha1-symlink-");
-  const linked = await writeSha1LayerLayout(linkRoot, 5);
-  const blobPath = join(linkRoot, "blobs", "sha1", linked.hex);
-  await unlink(blobPath);
-  await writeFile(join(linkRoot, "outside"), "layer");
-  await symlink(join(linkRoot, "outside"), blobPath);
-  const linkReport = await inspectLayout(linkRoot);
-  expect(linkReport.findings).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        kind: "unsupported_digest_algorithm",
-        digest: linked.digest,
-      }),
+it.runIf(symbolicLinksAvailable)(
+  "reports symlinked unsupported-digest blobs as presence defects",
+  async () => {
+    const linkRoot = await createTestTempDirectory("rea-oci-sha1-symlink-");
+    const linked = await writeSha1LayerLayout(linkRoot, 5);
+    const blobPath = join(linkRoot, "blobs", "sha1", linked.hex);
+    await unlink(blobPath);
+    await writeFile(join(linkRoot, "outside"), "layer");
+    await symlink(join(linkRoot, "outside"), blobPath);
+    const linkReport = await inspectLayout(linkRoot);
+    expect(linkReport.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "unsupported_digest_algorithm",
+          digest: linked.digest,
+        }),
+        expect.objectContaining({
+          kind: "symlink_blob",
+          digest: linked.digest,
+          path: `blobs/sha1/${linked.hex}`,
+        }),
+      ]),
+    );
+    expect(
+      linkReport.findings.some(
+        (finding) =>
+          finding.digest === linked.digest && finding.kind === "missing_blob",
+      ),
+    ).toBe(false);
+    expect(
+      linkReport.blobs.find((blob) => blob.digest === linked.digest),
+    ).toMatchObject({ kind: "symlink", present: false });
+  },
+);
+
+it.runIf(symbolicLinksAvailable)(
+  "keeps a referenced blob under a symlinked sha1 directory unexamined, not missing",
+  async () => {
+    const root = await createTestTempDirectory("rea-oci-sha1-dir-symlink-");
+    const { hex, digest } = await writeSha1LayerLayout(root, 5);
+    const linkPath = join(root, "blobs", "sha1");
+    await rename(linkPath, join(root, "elsewhere"));
+    await symlink(join(root, "elsewhere"), linkPath);
+    const report = await inspectLayout(root);
+    expect(report.findings).toContainEqual({
+      kind: "symlink_blob",
+      digest,
+      path: `blobs/sha1/${hex}`,
+      message: `Blob ${digest} is under symlinked directory blobs/sha1, which was not followed.`,
+    });
+    expect(
+      report.findings.some(
+        (finding) =>
+          finding.digest === digest && finding.kind === "missing_blob",
+      ),
+    ).toBe(false);
+    expect(report.blobs.find((blob) => blob.digest === digest)).toMatchObject({
+      kind: "symlink",
+      present: false,
+    });
+    expect(report.coverage.status).toBe("partial");
+  },
+);
+
+it.runIf(symbolicLinksAvailable)(
+  "keeps referenced sha256 blobs under a symlinked blob directory unexamined, not missing",
+  async () => {
+    const root = await createTestTempDirectory("rea-oci-sha256-dir-symlink-");
+    const written = await writeOciImageLayoutFixture(root);
+    const linkPath = join(root, "blobs", "sha256");
+    await rename(linkPath, join(root, "elsewhere"));
+    await symlink(join(root, "elsewhere"), linkPath);
+    const report = await inspectLayout(root);
+    expect(
+      report.findings.some((finding) => finding.kind === "missing_blob"),
+    ).toBe(false);
+    expect(report.findings).toContainEqual(
       expect.objectContaining({
         kind: "symlink_blob",
-        digest: linked.digest,
-        path: `blobs/sha1/${linked.hex}`,
+        digest: written.manifestDigest,
+        path: `blobs/sha256/${written.manifestDigest.slice("sha256:".length)}`,
       }),
-    ]),
-  );
-  expect(
-    linkReport.findings.some(
-      (finding) =>
-        finding.digest === linked.digest && finding.kind === "missing_blob",
-    ),
-  ).toBe(false);
-  expect(
-    linkReport.blobs.find((blob) => blob.digest === linked.digest),
-  ).toMatchObject({ kind: "symlink", present: false });
-});
-
-it("keeps a referenced blob under a symlinked sha1 directory unexamined, not missing", async () => {
-  const root = await createTestTempDirectory("rea-oci-sha1-dir-symlink-");
-  const { hex, digest } = await writeSha1LayerLayout(root, 5);
-  const linkPath = join(root, "blobs", "sha1");
-  await rename(linkPath, join(root, "elsewhere"));
-  await symlink(join(root, "elsewhere"), linkPath);
-  const report = await inspectLayout(root);
-  expect(report.findings).toContainEqual({
-    kind: "symlink_blob",
-    digest,
-    path: `blobs/sha1/${hex}`,
-    message: `Blob ${digest} is under symlinked directory blobs/sha1, which was not followed.`,
-  });
-  expect(
-    report.findings.some(
-      (finding) => finding.digest === digest && finding.kind === "missing_blob",
-    ),
-  ).toBe(false);
-  expect(report.blobs.find((blob) => blob.digest === digest)).toMatchObject({
-    kind: "symlink",
-    present: false,
-  });
-  expect(report.coverage.status).toBe("partial");
-});
-
-it("keeps referenced sha256 blobs under a symlinked blob directory unexamined, not missing", async () => {
-  const root = await createTestTempDirectory("rea-oci-sha256-dir-symlink-");
-  const written = await writeOciImageLayoutFixture(root);
-  const linkPath = join(root, "blobs", "sha256");
-  await rename(linkPath, join(root, "elsewhere"));
-  await symlink(join(root, "elsewhere"), linkPath);
-  const report = await inspectLayout(root);
-  expect(
-    report.findings.some((finding) => finding.kind === "missing_blob"),
-  ).toBe(false);
-  expect(report.findings).toContainEqual(
-    expect.objectContaining({
-      kind: "symlink_blob",
-      digest: written.manifestDigest,
-      path: `blobs/sha256/${written.manifestDigest.slice("sha256:".length)}`,
-    }),
-  );
-  expect(
-    report.blobs.find((blob) => blob.digest === written.manifestDigest),
-  ).toMatchObject({ kind: "symlink", present: false });
-  expect(report.coverage.status).toBe("partial");
-});
+    );
+    expect(
+      report.blobs.find((blob) => blob.digest === written.manifestDigest),
+    ).toMatchObject({ kind: "symlink", present: false });
+    expect(report.coverage.status).toBe("partial");
+  },
+);
 
 it("refuses a missing oci-layout as malformed input", async () => {
   const root = await createTestTempDirectory("rea-oci-empty-");

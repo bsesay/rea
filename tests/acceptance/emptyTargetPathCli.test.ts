@@ -38,8 +38,8 @@ cliTest(
           sha256:
             "b28a57a57239d69019456fc9079821c5f31911fc656d15ff77703cb13991b3b6",
         },
-        // The caller path owner keeps "."'s directory requirement as a "/".
-        local_path: `${cwd}/`,
+        // Win32 resolves "." lexically. POSIX retains the directory suffix.
+        local_path: process.platform === "win32" ? cwd : `${cwd}/`,
       },
       caller_input_path: ".",
     });

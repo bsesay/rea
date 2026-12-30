@@ -35,7 +35,7 @@ const fixture = async (kind: (typeof kinds)[number]) => {
     ownedOutput("opaque provider output\n", "provider diagnostic\n"),
   );
   const service = new TestReverseEngineeringService({
-    environment: {},
+    environment: { REA_OBJDUMP_COMMAND: process.execPath },
     runOwned: runProvider,
   });
   const closeService = vi.spyOn(service, "close");

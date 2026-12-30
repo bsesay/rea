@@ -8,6 +8,8 @@ import { z } from "zod";
 import { javascriptApplicationAnalysisResultSchema } from "../../../src/domain/javascript/javascriptApplicationAnalysis.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import {
+  cliProcessEnvironment,
+  definedCliEnvironment,
   cliTest,
   type CliInvocation,
   type CliResult,
@@ -872,7 +874,7 @@ test("keeps a malformed JSON command's failure status and serves the next comman
   const session = createCliCommandSession();
   onTestFinished(() => session.close());
   const environment = {
-    PATH: process.env.PATH ?? "",
+    ...definedCliEnvironment(cliProcessEnvironment(undefined)),
     REA_LOG_LEVEL: "silent",
   };
   const failed = await session.run(
@@ -888,7 +890,7 @@ test("keeps a malformed JSON command's failure status and serves the next comman
   const recovered = await session.run(
     command(["analyze-javascript-application", root, "--json"], environment),
   );
-  expect(recovered.exitCode, recovered.stderr).toBe(0);
+  expect(recovered.exitCode, recovered.stderr + recovered.stdout).toBe(0);
   expect(recovered.json).toMatchObject({
     normalized_result: expect.any(Object),
   });
@@ -929,11 +931,11 @@ test("closes the real JavaScript CLI worker through its resource cleanup", async
   });
   const analyzed = await session.run(
     command(["analyze-javascript-application", root, "--json"], {
-      PATH: process.env.PATH ?? "",
+      ...definedCliEnvironment(cliProcessEnvironment(undefined)),
       REA_LOG_LEVEL: "silent",
     }),
   );
-  expect(analyzed.exitCode, analyzed.stderr).toBe(0);
+  expect(analyzed.exitCode, analyzed.stderr + analyzed.stdout).toBe(0);
   expect(analyzed.json).toMatchObject({
     normalized_result: expect.any(Object),
   });

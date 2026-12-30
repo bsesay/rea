@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { pythonCommand } from "../../../tests/fixtures/pythonCommand.js";
 import { createTestTempDirectory } from "../../../tests/fixtures/temporaryDirectory.js";
 import { SafeOutputTree } from "../../resources/SafeOutputTree.js";
 import { ArtifactResourceScope } from "../../resources/ArtifactResourceScope.js";
@@ -121,22 +122,19 @@ const execute = promisify(execFile);
 
 /** Read the exported module's literal alias metadata without importing the desktop SDK. */
 const exportedAliases = async (directory: string) => {
-  const { stdout } = await execute(
-    process.platform === "win32" ? "python" : "python3",
-    [
-      "-I",
-      "-B",
-      "-c",
-      `import ast, json, sys
+  const { stdout } = await execute(pythonCommand, [
+    "-I",
+    "-B",
+    "-c",
+    `import ast, json, sys
 from pathlib import Path
 module = ast.parse(Path(sys.argv[1]).read_text(encoding="utf-8"))
 assignments = [node.value for node in module.body if isinstance(node, ast.Assign)
                and any(isinstance(target, ast.Name) and target.id == "STATE_ALIASES" for target in node.targets)]
 assert len(assignments) == 1
 print(json.dumps(ast.literal_eval(assignments[0])))`,
-      join(directory, "envs/notes/notes_app.py"),
-    ],
-  );
+    join(directory, "envs/notes/notes_app.py"),
+  ]);
   return z
     .array(
       z.tuple([
@@ -409,7 +407,7 @@ it.skipIf(process.platform === "win32")(
     });
 
     const replay = await createTestTempDirectory("desktop-replay-");
-    const { stdout } = await execute("python3", [
+    const { stdout } = await execute(pythonCommand, [
       "-I",
       "-B",
       "-c",
@@ -2073,7 +2071,7 @@ describe("exportDesktopApplication from a download", () => {
     });
 
     if (result instanceof Error) throw result;
-    const { stdout } = await execute("python3", [
+    const { stdout } = await execute(pythonCommand, [
       "-I",
       "-c",
       [

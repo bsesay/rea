@@ -855,8 +855,12 @@ it("passes REA_OXLINT_THREADS and GITHUB_ACTIONS through Turbo lint without chan
   const cache = join(root, ".turbo-cache");
   const observed = join(root, "observed.json");
   await writeTaskFixture(root, ["lint"], {
-    lint: `node -e 'const fs=require("node:fs"); fs.writeFileSync(${JSON.stringify(observed)}, JSON.stringify({threads: process.env.REA_OXLINT_THREADS ?? null, ci: process.env.GITHUB_ACTIONS ?? null})); fs.mkdirSync(".cache/static-checks", {recursive: true}); fs.writeFileSync(".cache/static-checks/oxlint.json", "{}");'`,
+    lint: "node lint.cjs",
   });
+  await writeFile(
+    join(root, "lint.cjs"),
+    `const fs=require("node:fs"); fs.writeFileSync(${JSON.stringify(observed)}, JSON.stringify({threads: process.env.REA_OXLINT_THREADS ?? null, ci: process.env.GITHUB_ACTIONS ?? null})); fs.mkdirSync(".cache/static-checks", {recursive: true}); fs.writeFileSync(".cache/static-checks/oxlint.json", "{}");`,
+  );
   await writeFile(
     join(root, ".gitignore"),
     "node_modules/\n.cache/\n.turbo/\n.turbo-cache/\nobserved.json\n",

@@ -144,7 +144,7 @@ case " $* " in
   *" -x "*)
     case " $* " in *" --no-duplicate-keys "*) ;; *) exit 2 ;; esac
     case " $* " in *" -J frame dns mdns llmnr "*) ;; *) exit 2 ;; esac
-    case " $* " in *" -Y dns || mdns || llmnr "*) ;; *) exit 2 ;; esac
+    case " $* " in *" -Y dns or mdns or llmnr "*) ;; *) exit 2 ;; esac
     ${options.failDnsPass ? `printf 'dns pass failed' >&2; exit 5` : ""}
     printf '%s' '${(options.malformedDnsJson ? "{" : (options.dnsJson ?? TSHARK_DNS_JSON)).replace(/'/gu, "'\\''")}'
     exit 0

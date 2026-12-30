@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../tests/support/testWait.js";
 import { ProcessOwnershipInspectionCancelled } from "../process/ProcessInspectionCancellation.js";
 import { randomUUID } from "node:crypto";
 import { access, writeFile } from "node:fs/promises";
@@ -439,7 +440,7 @@ it("keeps a refused script's syntax facts and states the allowance the host sent
   try {
     const result = await worker.analyze(
       script,
-      10_000,
+      testWaitDeadline(),
       undefined,
       undefined,
       allowance,
@@ -482,10 +483,13 @@ it("reuses one real owned worker for completed facts from consecutive scripts", 
     ),
   );
   try {
-    const first = await worker.analyze(makeScript("fetch('/users');"), 10_000);
+    const first = await worker.analyze(
+      makeScript("fetch('/users');"),
+      testWaitDeadline(),
+    );
     const second = await worker.analyze(
       makeScript("fetch('/orders');"),
-      10_000,
+      testWaitDeadline(),
     );
     expect(first.ok).toBe(true);
     expect(second.ok).toBe(true);
@@ -1080,7 +1084,7 @@ it("kills a hung owned child at the deadline and starts a fresh worker for the n
     ).toBe(true);
     const recovered = await worker.analyze(
       makeScript("fetch('/after-timeout');"),
-      10_000,
+      testWaitDeadline(),
     );
     expect(recovered.ok).toBe(true);
     expect(children).toHaveLength(2);
@@ -1118,7 +1122,7 @@ it("contains child heap exhaustion and reuses the host for a later script", asyn
     ).toBe(true);
     const recovered = await worker.analyze(
       makeScript("fetch('/after-oom');"),
-      10_000,
+      testWaitDeadline(),
     );
     expect(recovered.ok).toBe(true);
     expect(children).toHaveLength(2);
@@ -1156,7 +1160,7 @@ it("cancels during the late ready handshake and retains failed cleanup until exa
   try {
     const analyzing = worker.analyze(
       makeScript("fetch('/cancelled');"),
-      10_000,
+      testWaitDeadline(),
       controller.signal,
     );
     await spawned;
@@ -1199,7 +1203,7 @@ it.each([
     try {
       const result = await worker.analyze(
         makeScript("fetch('/not-read');"),
-        10_000,
+        testWaitDeadline(),
       );
       expect(failureOf(result)).toBeInstanceOf(ErrorType);
       if (failure === "oversized-result")
@@ -1230,7 +1234,7 @@ it.each(["invalid-utf8", "bom", "malformed-json"] as const)(
     try {
       const result = await worker.analyze(
         makeScript("fetch('/result-marker');"),
-        10_000,
+        testWaitDeadline(),
       );
       const error = failureOf(result);
       expect(error).toBeInstanceOf(AnalysisOutputError);
@@ -1265,7 +1269,7 @@ it("preserves literal replacement characters in valid UTF-8 worker facts", async
   try {
     const result = await worker.analyze(
       makeScript("fetch('/literal-�');"),
-      10_000,
+      testWaitDeadline(),
     );
     if (!result.ok) throw new Error(result.error.error.message);
     if (result.value.status !== "analyzed")
@@ -1321,7 +1325,10 @@ it("retries independent browser workers once while an earlier exact owner remain
   try {
     const results = await Promise.all(
       workers.map((worker) =>
-        worker.analyze(makeScript("fetch('/mixed-cleanup');"), 10_000),
+        worker.analyze(
+          makeScript("fetch('/mixed-cleanup');"),
+          testWaitDeadline(),
+        ),
       ),
     );
     const errors = results.map(failureOf);

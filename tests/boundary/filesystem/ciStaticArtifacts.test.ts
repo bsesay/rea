@@ -130,13 +130,13 @@ it("uses the same repository path admission for archived and compared diagnostic
         ],
       }),
     );
-    await execute(
-      "zip",
-      ["-q", archive, "oxlint.json", "static-task-context.json"],
-      {
-        cwd: root,
-      },
-    );
+    const writer = new ZipWriter(new Uint8ArrayWriter());
+    for (const name of ["oxlint.json", "static-task-context.json"])
+      await writer.add(
+        name,
+        new Uint8ArrayReader(await readFile(join(root, name))),
+      );
+    await writeFile(archive, await writer.close());
     if (path === "src/space name.ts" || path === "src/中文.ts") {
       const evidence = await parseStaticArchive(archive);
       expect(diagnosticPaths(evidence.diagnostics[0]!)).toEqual([path]);

@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { access, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { writeAgentEnvRunner } from "./agentEnvRunner.js";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { createTestTempDirectory } from "./temporaryDirectory.js";
@@ -91,15 +91,8 @@ export const fakeAgentEnvSolves = async (
   }[],
 ): Promise<FakeAgentEnvSolves> => {
   const state = await createTestTempDirectory("fake-agentenv-solves-");
-  const python = execFileSync(
-    "python3",
-    ["-c", "import sys; print(sys.executable)"],
-    { encoding: "utf8" },
-  ).trim();
+  const runner = await writeAgentEnvRunner(state);
   await mkdir(join(state, "site", "agent_env"), { recursive: true });
-  const runner = join(state, "agent-env");
-  await writeFile(runner, `#!${python}\n# Stand-in runner.\n`);
-  await chmod(runner, 0o755);
   await writeFile(join(state, "site", "agent_env", "__init__.py"), "");
   await writeFile(
     join(state, "site", "agent_env", "bundle.py"),

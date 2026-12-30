@@ -933,5 +933,18 @@ const throwIfDestinationCaseCollision = async (
   if (failure !== undefined) throw failure;
 };
 
-const hasUnrepresentableName = (cause: unknown): boolean =>
-  cause instanceof Error && "code" in cause && cause.code === "ENAMETOOLONG";
+const hasUnrepresentableName = (cause: unknown): boolean => {
+  if (!(cause instanceof Error) || !("code" in cause)) return false;
+  if (cause.code === "ENAMETOOLONG") return true;
+  // On Windows, NTFS rejects components over 255 UTF-16 code units with
+  // different errors for exclusive file creation and directory creation.
+  return (
+    HOST_PLATFORM.platform === "win32" &&
+    "syscall" in cause &&
+    ((cause.syscall === "open" && cause.code === "ENOENT") ||
+      (cause.syscall === "mkdir" && cause.code === "EINVAL")) &&
+    "path" in cause &&
+    typeof cause.path === "string" &&
+    basename(cause.path).length > 255
+  );
+};

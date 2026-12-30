@@ -1,3 +1,4 @@
+import { join, dirname } from "node:path";
 import { HOST_PLATFORM } from "../../../src/platform/HostPlatform.js";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -89,7 +90,10 @@ it("reads a refused launch with the operating system's code", async () => {
   const outcome = await outcomeOf(
     {
       ...node(""),
-      command: `/nonexistent-${randomUUID()}/tool`,
+      command: join(
+        dirname(process.execPath),
+        `nonexistent-${randomUUID()}.exe`,
+      ),
       arguments: [],
     },
     { timeoutMs: 10_000, diagnosticBytes: 1024 },
@@ -161,7 +165,10 @@ const readCapture = (
     arguments: ["-e", script],
     inputPath: "/authored-capture.pcap",
     limits,
-    environment: {},
+    environment:
+      process.platform === "win32"
+        ? { SystemRoot: process.env.SystemRoot }
+        : {},
     signal: undefined,
     retain: () => {
       throw new Error("No cleanup is retained");

@@ -10,7 +10,7 @@ cliTest.for([
   "Wireshark refuses and identifies the caller's relative $setting selection",
   async ({ setting, value }, { cli }) => {
     const environment = {
-      REA_TSHARK_COMMAND: "/nonexistent/rea-test-tshark",
+      REA_TSHARK_COMMAND: process.execPath,
       [setting]: value,
     };
     const result = await cli.run({

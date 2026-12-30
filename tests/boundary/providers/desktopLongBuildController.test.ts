@@ -3,13 +3,16 @@ import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { BuildComputerLongRuns } from "../../../src/desktop/BuildComputerLongRuns.js";
 import type { ControlledComputer } from "../../../src/ports/BuildComputerControl.js";
 import { awaitAcknowledgement } from "../../fixtures/lifecycleAcknowledgement.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import { testWaitDeadline, waitFor } from "../../support/testWait.js";
+
+// The controller runs a shebang command and supervises its Unix process group.
+const it = test.skipIf(process.platform === "win32");
 
 const execute = promisify(execFile);
 

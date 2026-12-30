@@ -1,3 +1,4 @@
+import { spawnNodeWorker } from "../../fixtures/nodeProviderProcess.js";
 import { createHash } from "node:crypto";
 import { sha256 as digestForTest } from "../../support/sha256.js";
 import { execFile } from "node:child_process";
@@ -188,7 +189,7 @@ nativeTest(
     const provider = new SqliteDatabaseProvider(process.env, async (spawn) => {
       launches += 1;
       root = spawn.cwd ?? "";
-      const launched = await spawnOwnedProviderProcess({
+      const launched = await spawnNodeWorker({
         ...spawn,
         arguments: [
           "-e",
@@ -283,7 +284,7 @@ it.each(["completed reply", "malformed reply"] as const)(
           : JSON.stringify({ ok: true, inspection }),
         { flag: "wx", mode: 0o600 },
       );
-      const launched = await spawnOwnedProviderProcess({
+      const launched = await spawnNodeWorker({
         ...spawn,
         arguments: ["-e", "process.exit(0)"],
       });
@@ -402,7 +403,7 @@ nativeTest(
           JSON.stringify({ ok: true, inspection: {} }),
           { flag: "wx", mode: 0o600 },
         );
-        return spawnOwnedProviderProcess({
+        return spawnNodeWorker({
           ...spawn,
           arguments: ["-e", "process.exit(0)"],
         });
@@ -1085,7 +1086,7 @@ nativeTest(
     const controller = new AbortController();
     const reason = { requested: "stop after worker exit" };
     const provider = new SqliteDatabaseProvider(process.env, async (spawn) => {
-      const launched = await spawnOwnedProviderProcess({
+      const launched = await spawnNodeWorker({
         ...spawn,
         arguments: [
           "-e",
@@ -1360,7 +1361,7 @@ nativeTest(
   async () => {
     const { database } = await createFixture();
     const provider = new SqliteDatabaseProvider({}, (spawn) =>
-      spawnOwnedProviderProcess({
+      spawnNodeWorker({
         ...spawn,
         arguments: [
           "-e",
@@ -1403,7 +1404,7 @@ nativeTest.each([
           : scenario === "output-limit"
             ? `process.stdout.write('x'.repeat(${String(SQLITE_DATABASE_LIMITS.diagnosticBytes + 1)})); setInterval(() => {}, 1000)`
             : "process.stdout.write('ready\\n'); setInterval(() => {}, 1000)";
-      const launched = await spawnOwnedProviderProcess({
+      const launched = await spawnNodeWorker({
         ...spawn,
         arguments: ["-e", script],
       });
@@ -1496,7 +1497,7 @@ nativeTest.each([
         bytes = Buffer.from("{ malformed reply");
       }
       await writeFile(request.reply_path, bytes, { flag: "wx", mode: 0o600 });
-      return spawnOwnedProviderProcess({
+      return spawnNodeWorker({
         ...spawn,
         arguments: [
           "-e",

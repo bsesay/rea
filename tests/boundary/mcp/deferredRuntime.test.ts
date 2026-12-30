@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../support/testWait.js";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -637,7 +638,7 @@ console.log(JSON.stringify({ result, output, closeCalls, unregistrations }));
         cwd: process.cwd(),
         env: withCompileCache(process.env),
         encoding: "utf8",
-        timeout: 10000,
+        timeout: testWaitDeadline(),
       },
     );
     expect(child.error).toBeUndefined();
@@ -840,40 +841,26 @@ it.each([
 ])(
   "keeps eager startup result $eagerResult when close aborts during its cleanup",
   async ({ eagerResult, exitCodes, settled }) => {
-    const directory = await createTestTempDirectory("rea-deferred-startup-");
-    const stub = join(directory, "eager-stub.mjs");
-    const hook = join(directory, "register-eager-hook.mjs");
-    const resolver = join(directory, "resolve-eager.mjs");
-    await writeFile(
-      stub,
-      `export const runEager = async (dependencies) => {
+    const stub = `data:text/javascript,${encodeURIComponent(`
+export const runEager = async (dependencies) => {
   dependencies.captureShutdown?.(async () => {});
   globalThis.__markEagerEntered();
   await globalThis.__cleanupHold;
   globalThis.__eagerSawAbort = dependencies.startupSignal?.aborted === true;
   return globalThis.__eagerResult;
 };
-`,
-    );
-    await writeFile(
-      resolver,
-      `import { pathToFileURL } from "node:url";
-const stub = pathToFileURL(${JSON.stringify(stub)}).href;
-export async function resolve(specifier, context, next) {
-  const fromDeferred = context.parentURL?.includes("/dist/main/deferredRuntime.js") === true;
-  const eager = specifier === "./eagerRuntime.js" || specifier.endsWith("/main/eagerRuntime.js");
-  if (fromDeferred && eager) return { url: stub, shortCircuit: true };
-  return next(specifier, context);
-}
-`,
-    );
-    await writeFile(
-      hook,
-      `import { register } from "node:module";
-import { pathToFileURL } from "node:url";
-register(pathToFileURL(${JSON.stringify(resolver)}).href, import.meta.url);
-`,
-    );
+`)}`;
+    const hook = `data:text/javascript,${encodeURIComponent(`
+import { registerHooks } from "node:module";
+registerHooks({
+  resolve(specifier, context, next) {
+    const fromDeferred = context.parentURL?.endsWith("/dist/main/deferredRuntime.js");
+    if (fromDeferred && specifier === "./eagerRuntime.js")
+      return { url: ${JSON.stringify(stub)}, shortCircuit: true };
+    return next(specifier, context);
+  },
+});
+`)}`;
     const child = spawnSync(
       process.execPath,
       [
@@ -939,7 +926,7 @@ console.log(JSON.stringify({
           EAGER_RESULT: String(eagerResult),
         }),
         encoding: "utf8",
-        timeout: 15000,
+        timeout: testWaitDeadline(),
       },
     );
     expect(child.error).toBeUndefined();
@@ -1050,20 +1037,18 @@ syncBuiltinESMExports();
         REA_MCP_OUTPUT_SCHEMA_PROFILE: "off",
       }),
       encoding: "utf8",
-      timeout: 30000,
+      timeout: testWaitDeadline(),
     },
   );
   expect(child.stdout).toBe("");
   expect(child.stderr).toBe("");
-  expect(await readFile(join(directory, "mcp-catalog.json"), "utf8")).toBe(
-    await readFile("dist/mcp-catalog.json", "utf8"),
-  );
-  expect(await readFile(join(directory, "mcp-catalog-full.json"), "utf8")).toBe(
-    await readFile("dist/mcp-catalog-full.json", "utf8"),
-  );
-  expect(await readFile(join(directory, "recordedMcpCatalog.js"), "utf8")).toBe(
-    await readFile("dist/recordedMcpCatalog.js", "utf8"),
-  );
+  const outputs = ["mcp-catalog.json", "recordedMcpCatalog.js"];
+  expect((await readdir(directory)).sort()).toEqual([...outputs, "temporary"]);
+  for (const name of outputs) {
+    expect(await readFile(join(directory, name), "utf8")).toBe(
+      await readFile(join("dist", name), "utf8"),
+    );
+  }
   expect(await readdir(temporary)).toEqual([]);
 });
 
@@ -1147,7 +1132,7 @@ registerHooks({
         TEMP: temporary,
       }),
       encoding: "utf8",
-      timeout: 10000,
+      timeout: testWaitDeadline(),
     });
     expect(child.error).toBeUndefined();
     expect(child.status).toBe(1);
@@ -1195,7 +1180,7 @@ it("rejects a corrupted build-owned catalog before starting the connection", asy
       env: withCompileCache(process.env),
       input: "",
       encoding: "utf8",
-      timeout: 10000,
+      timeout: testWaitDeadline(),
     },
   );
   expect(child.error).toBeUndefined();
@@ -1282,7 +1267,7 @@ try {
       cwd: process.cwd(),
       env: withCompileCache(process.env),
       encoding: "utf8",
-      timeout: 15000,
+      timeout: testWaitDeadline(),
     },
   );
   expect(child.error).toBeUndefined();

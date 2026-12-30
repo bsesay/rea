@@ -15,11 +15,14 @@ cliTest(
     const root = await createTestTempDirectory("rea-zip-case-extraction-");
     const archivePath = join(root, "case.zip");
     const writer = new ZipWriter(new Uint8ArrayWriter());
-    // 50 pairs that collide under case folding, as R8-shrunk resources do.
+    // NTFS aliases A/a. The dotted I expands to two code points in en-US
+    // lowercase, so the inventory still collides while NTFS stores both.
+    const [upper, lower] =
+      process.platform === "win32" ? ["\u0130", "i\u0307"] : ["A", "a"];
     for (let index = 0; index < 50; index += 1)
       for (const name of [
-        `res/-A${String(index)}.xml`,
-        `res/-a${String(index)}.xml`,
+        `res/-${upper}${String(index)}.xml`,
+        `res/-${lower}${String(index)}.xml`,
       ])
         await writer.add(name, new TextReader(name));
     await writeFile(archivePath, await writer.close());
@@ -40,11 +43,11 @@ cliTest(
     expect(extraction.artifacts).toHaveLength(100);
     expect(
       extraction.artifacts.find(
-        ({ relative_path }) => relative_path === "res/-A0.xml",
+        ({ relative_path }) => relative_path === `res/-${upper}0.xml`,
       )?.limitations,
     ).toEqual([
       expect.stringContaining(
-        "Logical path res/-A0.xml collides under English (en-US) Unicode case folding with res/-a0.xml",
+        `Logical path res/-${upper}0.xml collides under English (en-US) Unicode case folding with res/-${lower}0.xml`,
       ),
     ]);
     // The extraction's own list counts them instead of repeating each one.

@@ -1,3 +1,4 @@
+import { symbolicLinksAvailable } from "../../fixtures/symbolicLinks.js";
 import { createHash } from "node:crypto";
 import {
   access,
@@ -51,16 +52,22 @@ const skillNeedsInstall = (home: string, clientIds: readonly string[]) =>
   canonicalSkillNeedsInstall(home, clientIds, {}, testPlatform);
 
 describe("managed skill file read boundary", () => {
-  it("rejects linked and oversized managed guide files", async () => {
-    const root = await createTestTempDirectory("rea-guidance-file-boundary-");
-    const target = join(root, "guide.md");
-    const link = join(root, "linked-guide.md");
-    const oversized = join(root, "oversized-guide.md");
-    await writeFile(target, "safe guide content");
-    await symlink(target, link);
-    await writeFile(oversized, "larger than limit");
+  it.runIf(symbolicLinksAvailable)(
+    "rejects linked managed guide files",
+    async () => {
+      const root = await createTestTempDirectory("rea-guidance-file-boundary-");
+      const target = join(root, "guide.md");
+      const link = join(root, "linked-guide.md");
+      await writeFile(target, "safe guide content");
+      await symlink(target, link);
+      await expect(readSkillFile(link)).rejects.toThrow();
+    },
+  );
 
-    await expect(readSkillFile(link)).rejects.toThrow();
+  it("rejects oversized managed guide files", async () => {
+    const root = await createTestTempDirectory("rea-guidance-size-");
+    const oversized = join(root, "oversized-guide.md");
+    await writeFile(oversized, "larger than limit");
     await expect(readSkillFile(oversized, undefined, 4)).rejects.toThrow();
   });
 });

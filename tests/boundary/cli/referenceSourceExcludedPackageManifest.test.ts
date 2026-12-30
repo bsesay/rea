@@ -1,3 +1,4 @@
+import { noFollowOpenSupported } from "../../../src/reference/ReferenceSourceReaderValidate.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -7,7 +8,7 @@ import { historicalSourceGraphSchema } from "../../../src/domain/referenceSource
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import { cliTest } from "../../support/cli/cliFixture.js";
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "keeps package selection unknown when its manifest is excluded",
   async ({ cli }) => {
     const root = await createTestTempDirectory(
@@ -63,7 +64,7 @@ cliTest(
   },
 );
 
-cliTest(
+cliTest.skipIf(!noFollowOpenSupported())(
   "does not fall back to an index when the declared main is excluded",
   async ({ cli }) => {
     const root = await createTestTempDirectory("rea-reference-excluded-main-");

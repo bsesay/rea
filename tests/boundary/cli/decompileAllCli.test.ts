@@ -15,7 +15,7 @@ const FUNCTIONS = [
 ] as const;
 
 describe("decompile-all CLI", () => {
-  cliTest(
+  cliTest.skipIf(process.platform === "win32")(
     "maps filters, limit and a relative output directory to the export",
     async ({ cli }) => {
       const root = await createTestTempDirectory("rea-decompile-all-cli-");

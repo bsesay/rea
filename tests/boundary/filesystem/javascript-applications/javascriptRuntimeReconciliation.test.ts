@@ -1,5 +1,5 @@
-import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { join, sep } from "node:path";
 
 import { expect, it } from "vitest";
 
@@ -478,9 +478,9 @@ const activeElectronProvider = {
 it("reconciles active Electron targets through admitted paths and rejects inconsistent Evidence", async () => {
   const fixture = await applicationFixture();
   const analysis = await analyzeFixture(fixture);
-  const applicationPath = join(fixture, "main.js");
-  const alias = join(fixture, "selected-main.js");
-  await symlink(applicationPath, alias);
+  const alias = `${fixture}${sep}.${sep}app.js`;
+  const applicationPath = await realpath(alias);
+  expect(applicationPath).not.toBe(alias);
   const executablePath = await realpath(process.execPath);
   const resolved = {
     ...electronActiveObservationInputSchema.parse({

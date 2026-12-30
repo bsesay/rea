@@ -3,7 +3,7 @@ import { access, chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import { readerViewsOfBytes } from "../../../src/application/desktop/DesktopTaskReaders.js";
 import type { DesktopTaskReader } from "../../../src/domain/desktop/appTask.js";
@@ -14,8 +14,12 @@ import {
 } from "../../../src/domain/desktop/appTaskReaders.js";
 import { parseExactJson } from "../../../src/domain/exactJsonNumber.js";
 import { runReaderHere } from "../../../src/desktop/TaskReaderProcess.js";
+import { pythonCommand } from "../../fixtures/pythonCommand.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 import { processHasStopped } from "../../support/process/observePosixProcess.js";
+
+// Every launched reader is stopped with os.killpg, including successful runs.
+const it = test.skipIf(process.platform === "win32");
 
 const execute = promisify(execFile);
 const NOTE = "Documents/today.txt";
@@ -48,12 +52,14 @@ const computer = async () => {
 
 /** Run the runner as computer-exec runs it in the session: the session's environment, its control token included. */
 const run = async (home: string, reader: DesktopTaskReader, path?: string) => {
-  const [python = "", ...rest] = readerCommand(reader, path);
-  const { stdout } = await execute(python, rest, {
+  const [python, ...rest] = readerCommand(reader, path);
+  expect(python).toBe("python3");
+  const { stdout } = await execute(pythonCommand, rest, {
     cwd: home,
     env: {
       PATH: process.env.PATH ?? "",
       HOME: home,
+      USERPROFILE: home,
       DISPLAY: ":99",
       DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
       AGENTENV_CONTROL_TOKEN: SECRET,
@@ -218,7 +224,7 @@ it("makes the marked lines a text view and drops the rest", async () => {
   });
 });
 
-it("answers absent for a file the home does not hold, without running the reader", async () => {
+test("answers absent for a file the home does not hold, without running the reader", async () => {
   const { home } = await computer();
   const stdout = await run(home, {
     id: "gone",
@@ -230,7 +236,7 @@ it("answers absent for a file the home does not hold, without running the reader
   await expect(access(join(home, "ran"))).rejects.toThrow();
 });
 
-it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
   "keeps an inaccessible source unknown instead of answering absent",
   async () => {
     const { home, app } = await computer();
@@ -337,12 +343,6 @@ it.each([
     "lines",
     ["printed more than 1 MiB"],
   ],
-  [
-    "cannot start",
-    ["no-such-app-binary", "{file}"],
-    "lines",
-    ["could not start no-such-app-binary"],
-  ],
 ])(
   "reports a reader that %s as an error view",
   async (_, argv, output, facts) => {
@@ -359,6 +359,20 @@ it.each([
     for (const fact of facts) expect(view?.error).toContain(fact);
   },
 );
+
+test("reports an error view when the reader cannot start", async () => {
+  const { home } = await computer();
+  const view = readerAnswerView(
+    await run(home, {
+      id: "broken",
+      file: NOTE,
+      argv: ["no-such-app-binary", "{file}"],
+      output: "lines",
+    }),
+  );
+  expect(view?.format).toBeNull();
+  expect(view?.error).toContain("could not start no-such-app-binary");
+});
 
 it("stops a reader past its timeout, with the processes it started", async () => {
   const { home } = await computer();

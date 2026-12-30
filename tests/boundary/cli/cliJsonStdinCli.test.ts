@@ -80,7 +80,13 @@ cliTest.for([false, true])(
     expect(await waitForExit(child, 10_000), stderr).toBe(true);
     await closed;
     if (writeFailure !== undefined)
-      expect(writeFailure).toMatchObject({ code: "EPIPE" });
+      expect(writeFailure).toMatchObject({
+        // Windows named pipes may report EOF when the reader closes early.
+        code:
+          process.platform === "win32"
+            ? expect.stringMatching(/^(?:EOF|EPIPE)$/u)
+            : "EPIPE",
+      });
     const result = {
       exitCode: child.exitCode,
       stderr,

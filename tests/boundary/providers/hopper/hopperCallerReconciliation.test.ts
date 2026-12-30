@@ -1,3 +1,4 @@
+import { pythonCommand } from "../../../fixtures/pythonCommand.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -10,10 +11,14 @@ it("pages forward caller facts across segments without retaining stale results",
   const fixture = fileURLToPath(
     new URL("../../../fixtures/hopperCallerProbe.py", import.meta.url),
   );
-  const { stdout } = await promisify(execFile)("python3", [fixture, bridge], {
-    encoding: "utf8",
-    timeout: 3000,
-  });
+  const { stdout } = await promisify(execFile)(
+    pythonCommand,
+    [fixture, bridge],
+    {
+      encoding: "utf8",
+      timeout: 3000,
+    },
+  );
   const result = JSON.parse(stdout) as Record<string, unknown>;
   expect(result.first).toMatchObject({
     start: 0,

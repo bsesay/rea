@@ -56,7 +56,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 import { EvmoleInterfaceProvider } from "../../../src/evm/EvmoleInterfaceProvider.js";
 import { SIMULATED_LINUX_X64 } from "../../fixtures/simulatedHost.js";
-import { spawnOwnedProviderProcess } from "../../../src/process/ProviderProcess.js";
+import { spawnNodeWorker } from "../../fixtures/nodeProviderProcess.js";
 import { cleanupOwnedProcessGroup } from "../../../src/process/ProcessOwnership.js";
 import { PrivateRuntimeRoot } from "../../../src/process/PrivateRuntimeRoot.js";
 import { projectAnalysisError } from "../../../src/domain/analysisErrorProjection.js";
@@ -231,14 +231,8 @@ it.each([
             }),
           );
         }
-        return spawnOwnedProviderProcess({
+        return spawnNodeWorker({
           ...spawn,
-          hostEnvironment: {
-            ...spawn.hostEnvironment,
-            ...(process.platform === "win32"
-              ? { SystemRoot: process.env.SystemRoot }
-              : {}),
-          },
           command: process.execPath,
           arguments: [
             "-e",
@@ -402,14 +396,8 @@ it("keeps a mixed root and reply-descriptor aggregate pending until both owners 
       closeState.path = replyPath;
       closeState.failures = 2;
       await writeFile(replyPath, "malformed worker reply");
-      return spawnOwnedProviderProcess({
+      return spawnNodeWorker({
         ...spawn,
-        hostEnvironment: {
-          ...spawn.hostEnvironment,
-          ...(process.platform === "win32"
-            ? { SystemRoot: process.env.SystemRoot }
-            : {}),
-        },
         command: process.execPath,
         arguments: ["-e", 'process.stderr.write("controlled worker complete")'],
       });
@@ -508,14 +496,8 @@ it("releases a retained process independently while a root cleanup retry remains
           raw: { functions: [] },
         }),
       );
-      const launched = await spawnOwnedProviderProcess({
+      const launched = await spawnNodeWorker({
         ...spawn,
-        hostEnvironment: {
-          ...spawn.hostEnvironment,
-          ...(process.platform === "win32"
-            ? { SystemRoot: process.env.SystemRoot }
-            : {}),
-        },
         command: process.execPath,
         arguments: ["-e", 'process.stderr.write("worker complete")'],
       });
@@ -607,14 +589,8 @@ it("preserves an active cancellation through denied owned-group cleanup and late
   const provider = new EvmoleInterfaceProvider(
     { REA_EVM_PRLIMIT_COMMAND: process.execPath },
     async (spawn) => {
-      const launched = await spawnOwnedProviderProcess({
+      const launched = await spawnNodeWorker({
         ...spawn,
-        hostEnvironment: {
-          ...spawn.hostEnvironment,
-          ...(process.platform === "win32"
-            ? { SystemRoot: process.env.SystemRoot }
-            : {}),
-        },
         command: process.execPath,
         arguments: [
           "-e",
@@ -766,7 +742,7 @@ it.each([
           scenario === "malformed-cancel" ? "malformed" : JSON.stringify(reply),
         );
         // Controlled worker output, with a real owned process and actual reply FD.
-        return spawnOwnedProviderProcess({
+        return spawnNodeWorker({
           ...spawn,
           command: process.execPath,
           arguments: ["-e", ""],
@@ -795,8 +771,16 @@ it.each([
           expect(original.cause).toBe(reason);
         }
         if (scenario === "valid-cancel-close-failure") {
-          expect(original.cause).toBeInstanceOf(AggregateError);
-          const cancellation = (original.cause as AggregateError)
+          // Windows can retain the root as well as the reply descriptor.
+          const finalization =
+            original.cause instanceof AggregateError
+              ? original
+              : original.cleanupPrimary;
+          if (!(finalization?.cause instanceof AggregateError))
+            throw new Error(
+              "Expected aggregated cancellation and close failure",
+            );
+          const cancellation = finalization.cause
             .errors[0] as AnalysisCancelledError;
           expect(cancellation).toBeInstanceOf(AnalysisCancelledError);
           expect(cancellation.cause).toBe(reason);
@@ -955,7 +939,7 @@ it.each([
             { code: "EIO" },
           );
         // The inert owned child authors a controlled marker; this does not run EVMole or target bytecode.
-        const launched = await spawnOwnedProviderProcess({
+        const launched = await spawnNodeWorker({
           ...spawn,
           command: process.execPath,
           arguments: [
@@ -1036,8 +1020,8 @@ it("keeps the selected limiter and child environment together while later inspec
   const workspace = await createTestTempDirectory("rea-evm-environment-");
   const input = join(workspace, "selected.hex");
   const limiter = join(workspace, "selected-limiter");
-  const { symlink } = await import("node:fs/promises");
-  await symlink(process.execPath, limiter);
+  // The launcher replaces this selected executable with Node.
+  await writeFile(limiter, "", { mode: 0o755 });
   await writeFile(input, "0x60006000f3\n");
   const environment = {
     REA_EVM_PRLIMIT_COMMAND: limiter,
@@ -1052,7 +1036,7 @@ it("keeps the selected limiter and child environment together while later inspec
     environment,
     async (spawn) => {
       expect(spawn.command).toBe(expectedLimiter);
-      return spawnOwnedProviderProcess({
+      return spawnNodeWorker({
         ...spawn,
         command: process.execPath,
         arguments: [

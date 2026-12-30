@@ -1,3 +1,4 @@
+// @module-tag long-running
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
 import { processTest } from "../../support/process/processFixture.js";

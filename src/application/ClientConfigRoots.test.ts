@@ -17,7 +17,9 @@ it.each([
   "reads XDG_CONFIG_HOME=%j as xdg-basedir %s and the XDG rule %s",
   (value, basedir, specification) => {
     const env = value === undefined ? {} : { XDG_CONFIG_HOME: value };
-    expect(xdgConfigHomeOrDefault({ home, env })).toBe(basedir);
+    expect(xdgConfigHomeOrDefault({ home, platform: "linux", env })).toBe(
+      basedir,
+    );
     expect(absoluteXdgConfigHome({ home, env })).toBe(specification);
   },
 );

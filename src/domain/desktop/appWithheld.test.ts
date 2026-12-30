@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { createTestTempDirectory } from "../../../tests/fixtures/temporaryDirectory.js";
+import { workflowBashCommand } from "../../../tests/support/workflowGit.js";
 import { withheldNotes } from "./appExportWithheld.js";
 
 import {
@@ -215,14 +216,22 @@ describe("withheld file settings", () => {
       .split("\n")
       .find((line) => line.includes(`export ${item.variable}=`));
     if (command === undefined) throw new Error("missing setup command");
+    const shell =
+      process.platform === "win32"
+        ? join(dirname(workflowBashCommand), "sh.exe")
+        : "/bin/sh";
     const result = execFileSync(
-      "/bin/sh",
+      shell,
       [
         "-c",
         `${command.replace("base64 -w0", "cat")}\nprintf '%s' "$${item.variable}"`,
       ],
       {
-        env: { ...process.env, HOME: home },
+        env: {
+          ...process.env,
+          HOME: home,
+          ...(process.platform === "win32" ? { PATH: dirname(shell) } : {}),
+        },
         encoding: "utf8",
       },
     );

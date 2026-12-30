@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { createTestTempDirectory } from "../../tests/fixtures/temporaryDirectory.js";
 import { AnalysisError } from "../domain/analysisErrorBase.js";
 import { projectAnalysisError } from "../domain/analysisErrorProjection.js";
+import { privateSecretMode } from "./BuildSecretFiles.fixture.js";
 import { DesktopBuildSecrets } from "../application/desktop/DesktopBuildSecrets.js";
 
 // Made-up values, never real credentials.
@@ -17,6 +18,7 @@ const injection = vi.hoisted(() => ({
   failWrite: false,
   unlinkFailures: 0,
   chmodFailure: false,
+  shared: false,
   opened: [] as { close(): Promise<void> }[],
 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -56,6 +58,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
           ))
       ) {
         injection.opened.push(file);
+        if (!injection.shared && args[0] === injection.path)
+          privateSecretMode(file);
         if (injection.failWrite)
           file.writeFile = async () => {
             throw Object.assign(new Error(FIRST), { code: "EIO" });
@@ -75,6 +79,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 afterEach(async () => {
   injection.path = "";
+  injection.shared = false;
   injection.remaining = 0;
   injection.failWrite = false;
   injection.unlinkFailures = 0;
@@ -110,6 +115,7 @@ it("retains a failed secret read close for retry without exposing the value", as
 it("preserves an earlier permission refusal when the secret close fails", async () => {
   const directory = await folder();
   await writeSecret(directory, "master", FIRST);
+  injection.shared = true;
   await chmod(join(directory, "master"), 0o644);
   const secrets = new DesktopBuildSecrets(directory);
   await failCloses(directory, 1);

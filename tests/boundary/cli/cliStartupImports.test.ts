@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../support/testWait.js";
 import { createVerifierCommands } from "../../../scripts/lib/verify-commands.mjs";
 import { withVerifierCleanup } from "../../../scripts/lib/verifier-cleanup.mjs";
 import { Client } from "@modelcontextprotocol/client";
@@ -206,7 +207,11 @@ const resolvedPackages = async (
       commands.exec(
         process.execPath,
         [`--import=${createResolutionHook(entries)}`, ...arguments_],
-        { cwd: process.cwd(), maxBuffer: 16 * 1_024 * 1_024, timeout: 15_000 },
+        {
+          cwd: process.cwd(),
+          maxBuffer: 16 * 1_024 * 1_024,
+          timeout: testWaitDeadline(),
+        },
       ),
     [() => commands.close()],
   );
@@ -405,7 +410,7 @@ describe("Bundled heavy startup controls", () => {
           {
             cwd: process.cwd(),
             maxBuffer: 16 * 1_024 * 1_024,
-            timeout: 15_000,
+            timeout: testWaitDeadline(),
           },
         ),
       [() => entropyCommands.close()],

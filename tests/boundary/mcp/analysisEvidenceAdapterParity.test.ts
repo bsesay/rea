@@ -1,5 +1,5 @@
 import { rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { expect, it } from "vitest";
 
@@ -436,7 +436,7 @@ mcpTest.for(
       if (
         typeof value === "string" &&
         value !== target &&
-        value.startsWith(`${directory}/`)
+        value.startsWith(`${directory}${sep}`)
       )
         await rm(value, { recursive: true, force: true });
     const mcpSession = realArtifact

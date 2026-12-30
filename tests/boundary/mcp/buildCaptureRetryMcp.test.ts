@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import type { Client } from "@modelcontextprotocol/client";
-import { expect, it } from "vitest";
+import { expect } from "vitest";
 
 import { seedEndCapture } from "../../../src/application/desktop/desktopCapture.fixture.js";
 import { toolContract } from "../../../src/contracts/toolContracts.js";
@@ -18,6 +18,7 @@ import {
 import {
   BUILD_REQUEST,
   BUILD_TASK,
+  buildCaptureTest as it,
   buildCaptureFakes as fakes,
 } from "../../fixtures/buildCaptureFakes.js";
 import { callOk, startBuildComputer } from "../../fixtures/buildComputerMcp.js";

@@ -10,76 +10,82 @@ import {
 } from "../../fixtures/fakeAgentEnvComputer.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
-it("joins a start still in progress when the owner closes, and refuses later starts", async () => {
-  const { computers, runner, start } = await setUp(
-    {},
-    { FAKE_HOLD_DEPLOY: "1" },
-  );
-  const order: string[] = [];
-  const pending = start().then((result) => {
-    order.push("start settled");
-    return result;
-  });
-  const helper = await awaitFakeDeployWait(runner, pending).finally(
-    async () => {
-      try {
-        await computers.closeAll();
-        order.push("closeAll returned");
-      } finally {
-        await Promise.allSettled([pending]);
-      }
-    },
-  );
-  expect(order).toEqual(["start settled", "closeAll returned"]);
-  const started = await pending;
-  expect(started.ok).toBe(false);
-  if (!started.ok) expect(started.error._tag).toBe("AnalysisCancelledError");
-  // Shutdown cancelled the deploy, whose own interruption tore it down.
-  expect(await runner.notes("interrupted.jsonl")).toEqual(helper);
-  const later = await start();
-  expect(later.ok).toBe(false);
-  expect(await runner.notes("runs.jsonl")).toHaveLength(1);
-});
+it.skipIf(process.platform === "win32")(
+  "joins a start still in progress when the owner closes, and refuses later starts",
+  async () => {
+    const { computers, runner, start } = await setUp(
+      {},
+      { FAKE_HOLD_DEPLOY: "1" },
+    );
+    const order: string[] = [];
+    const pending = start().then((result) => {
+      order.push("start settled");
+      return result;
+    });
+    const helper = await awaitFakeDeployWait(runner, pending).finally(
+      async () => {
+        try {
+          await computers.closeAll();
+          order.push("closeAll returned");
+        } finally {
+          await Promise.allSettled([pending]);
+        }
+      },
+    );
+    expect(order).toEqual(["start settled", "closeAll returned"]);
+    const started = await pending;
+    expect(started.ok).toBe(false);
+    if (!started.ok) expect(started.error._tag).toBe("AnalysisCancelledError");
+    // Shutdown cancelled the deploy, whose own interruption tore it down.
+    expect(await runner.notes("interrupted.jsonl")).toEqual(helper);
+    const later = await start();
+    expect(later.ok).toBe(false);
+    expect(await runner.notes("runs.jsonl")).toHaveLength(1);
+  },
+);
 
-it("keeps a failed start whose teardown is unconfirmed, so close and shutdown can retry it", async () => {
-  const state = await createTestTempDirectory("fake-docker-");
-  const down = join(state, "docker-down");
-  const docker = join(state, "docker");
-  await writeFile(down, "");
-  await writeFile(
-    docker,
-    `#!/bin/sh\n[ -e '${down}' ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }\nexit 0\n`,
-  );
-  await chmod(docker, 0o755);
-  const { computers, runner, start } = await setUp(
-    { readinessFails: true },
-    { FAKE_TEARDOWN_FAILS: "1", REA_DOCKER_COMMAND: docker },
-  );
-  const started = await start();
-  if (started.ok) throw new Error("readiness failed, so the start must fail");
-  // The primary failure stays the error; the unconfirmed teardown rides on it.
-  expect(started.error.userMessage).toContain("Xvfb exited");
-  expect(started.error.cleanupIncomplete).toBe(true);
-  expect(started.error.cleanup?.reason).toContain(
-    "Cannot connect to the Docker daemon",
-  );
-  const id = started.error.diagnostics?.computer_id;
-  if (typeof id !== "string") throw new Error("the failure names its owner");
-  // The retained owner retries the same sandbox; it cannot be driven.
-  expect((await computers.close(id)).ok).toBe(false);
-  expect(
-    (
-      await computers.act(
-        { computer_id: id, action: "wait" },
-        new AbortController().signal,
-      )
-    ).ok,
-  ).toBe(false);
-  await rm(down);
-  await computers.closeAll();
-  expect(await computers.close(id)).toMatchObject({ ok: false });
-  expect(await runner.notes("teardowns.jsonl")).toHaveLength(1);
-});
+it.skipIf(process.platform === "win32")(
+  "keeps a failed start whose teardown is unconfirmed, so close and shutdown can retry it",
+  async () => {
+    const state = await createTestTempDirectory("fake-docker-");
+    const down = join(state, "docker-down");
+    const docker = join(state, "docker");
+    await writeFile(down, "");
+    await writeFile(
+      docker,
+      `#!/bin/sh\n[ -e '${down}' ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }\nexit 0\n`,
+    );
+    await chmod(docker, 0o755);
+    const { computers, runner, start } = await setUp(
+      { readinessFails: true },
+      { FAKE_TEARDOWN_FAILS: "1", REA_DOCKER_COMMAND: docker },
+    );
+    const started = await start();
+    if (started.ok) throw new Error("readiness failed, so the start must fail");
+    // The primary failure stays the error; the unconfirmed teardown rides on it.
+    expect(started.error.userMessage).toContain("Xvfb exited");
+    expect(started.error.cleanupIncomplete).toBe(true);
+    expect(started.error.cleanup?.reason).toContain(
+      "Cannot connect to the Docker daemon",
+    );
+    const id = started.error.diagnostics?.computer_id;
+    if (typeof id !== "string") throw new Error("the failure names its owner");
+    // The retained owner retries the same sandbox; it cannot be driven.
+    expect((await computers.close(id)).ok).toBe(false);
+    expect(
+      (
+        await computers.act(
+          { computer_id: id, action: "wait" },
+          new AbortController().signal,
+        )
+      ).ok,
+    ).toBe(false);
+    await rm(down);
+    await computers.closeAll();
+    expect(await computers.close(id)).toMatchObject({ ok: false });
+    expect(await runner.notes("teardowns.jsonl")).toHaveLength(1);
+  },
+);
 
 it("waits for a command the computer answers after fetch's wait for headers ends", async () => {
   const home = await createTestTempDirectory("fake-exec-home-");
@@ -97,7 +103,12 @@ it("waits for a command the computer answers after fetch's wait for headers ends
   };
   global[key] = new dispatcher.constructor({ headersTimeout: 200 });
   try {
-    expect(await steps.computer.exec(["sleep", "3"], 10)).toMatchObject({
+    expect(
+      await steps.computer.exec(
+        [process.execPath, "-e", "setTimeout(() => {}, 3000)"],
+        10,
+      ),
+    ).toMatchObject({
       exit_code: 0,
       timed_out: false,
     });

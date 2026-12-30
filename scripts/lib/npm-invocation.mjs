@@ -2,7 +2,16 @@ import { dirname, join } from "node:path";
 
 /** Preserve the caller's npm entry and arguments without invoking a shell. */
 export const npmInvocation = (arguments_, environment) => {
-  const selectedEntry = environment.npm_execpath;
+  // Windows environment snapshots are plain objects and may use uppercase
+  // keys. Apply the same last-override precedence as the process launcher.
+  const entryKey =
+    process.platform === "win32"
+      ? Object.keys(environment).findLast(
+          (key) => key.toUpperCase() === "NPM_EXECPATH",
+        )
+      : "npm_execpath";
+  const selectedEntry =
+    entryKey === undefined ? undefined : environment[entryKey];
   if (
     selectedEntry !== undefined &&
     (typeof selectedEntry !== "string" || selectedEntry.length === 0)

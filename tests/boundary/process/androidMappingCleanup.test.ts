@@ -118,15 +118,18 @@ it.each([false, true])(
     let engineCleanupFails = mixed;
     let engineCleanupAttempts = 0;
     let fixture: Awaited<ReturnType<typeof mappingCloseFailure>> | undefined;
-    // Only control the provider's idle clock; restore real timers before polling
-    // the actual subprocess, filesystem and retained cleanup lease completion.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       fixture = await mappingCloseFailure(() => {
         engineCleanupAttempts++;
         return engineCleanupFails;
       });
       const { apk, provider, target, mapping, launches } = fixture;
+      // Warm-up needs real process supervision timers. The mapping refusal
+      // clears the warm session's native idle timer and schedules a new one.
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout"],
+        shouldClearNativeTimers: true,
+      });
       const failed = await provider.execute(target, {
         operation: "inspect_android_class",
         input: {

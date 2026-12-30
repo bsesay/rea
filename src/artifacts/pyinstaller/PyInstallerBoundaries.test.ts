@@ -1,3 +1,4 @@
+import { renameOpenParent } from "../../../tests/fixtures/renameOpenParent.js";
 import { withPyInstallerReader } from "../../../tests/fixtures/pyinstallerReader.js";
 import { awaitAcknowledgement } from "../../../tests/fixtures/lifecycleAcknowledgement.js";
 import { dirname } from "node:path";
@@ -539,9 +540,9 @@ it("names whether an opened PyInstaller entry is foreign or differs from invento
   });
 });
 
-it.each(["ENOENT", "ENOTDIR"] as const)(
+it.for(["ENOENT", "ENOTDIR"] as const)(
   "retains changed-source evidence when an admitted carrier becomes unaddressable (%s)",
-  async (code) => {
+  async (code, context) => {
     const body = Buffer.from("observed before the source moved");
     const bytes = archive(body);
     await withPyInstallerReader(bytes, async (reader, handle, path) => {
@@ -554,7 +555,10 @@ it.each(["ENOENT", "ENOTDIR"] as const)(
         bytes: body.length,
       });
       const moved = code === "ENOENT" ? path : dirname(path);
-      await rename(moved, `${moved}.moved`);
+      if (code === "ENOTDIR") {
+        const swap = await renameOpenParent(moved, `${moved}.moved`);
+        if (swap.kind === "blocked") context.skip();
+      } else await rename(moved, `${moved}.moved`);
       if (code === "ENOTDIR") await writeFile(moved, "replaced ancestor");
       try {
         const attempts = [

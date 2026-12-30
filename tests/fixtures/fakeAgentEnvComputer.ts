@@ -1,4 +1,4 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import {
   observeProcessStartIdentity,
   signalProcessWithStartIdentity,
@@ -7,7 +7,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   access,
-  chmod,
   mkdir,
   readFile,
   readdir,
@@ -36,6 +35,7 @@ import { readHostFile } from "../../src/desktop/HostFileRead.js";
 import { DesktopBuildComputers } from "../../src/application/desktop/DesktopBuildComputers.js";
 import type { BuildComputerDefaults } from "../../src/desktop/BuildComputerEnvironment.js";
 import { awaitAcknowledgement } from "./lifecycleAcknowledgement.js";
+import { writeAgentEnvRunner } from "./agentEnvRunner.js";
 import { createTestTempDirectory } from "./temporaryDirectory.js";
 import { waitFor } from "../support/testWait.js";
 
@@ -790,30 +790,12 @@ export const parseAgentEnvNotes = (text: string): unknown[] => {
   return records;
 };
 
-let cachedPython3Executable: string | undefined;
-
-/** Resolve the host's python3 interpreter once per test worker. */
-export const resolvePython3Executable = (): string => {
-  cachedPython3Executable ??= execFileSync(
-    "python3",
-    ["-c", "import sys; print(sys.executable)"],
-    { encoding: "utf8" },
-  ).trim();
-  return cachedPython3Executable;
-};
-
 export const fakeAgentEnvRunner = async (
   computer: Pick<FakeComputer, "url" | "token">,
 ): Promise<FakeAgentEnvRunner> => {
   const state = await createTestTempDirectory("fake-agentenv-");
-  const python = resolvePython3Executable();
+  const runner = await writeAgentEnvRunner(state);
   await mkdir(join(state, "site", "agent_env"), { recursive: true });
-  const runner = join(state, "agent-env");
-  await writeFile(
-    runner,
-    `#!${python}\n# Stand-in runner: REA reads only its interpreter.\n`,
-  );
-  await chmod(runner, 0o755);
   await writeFile(join(state, "site", "agent_env", "__init__.py"), "");
   await writeFile(
     join(state, "site", "agent_env", "bundle.py"),

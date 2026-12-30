@@ -1,7 +1,7 @@
 import { cp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect } from "vitest";
 import { z } from "zod";
 
 import { AnalysisCleanupLease } from "../../../src/resources/AnalysisCleanupLease.js";
@@ -20,6 +20,7 @@ import type { AnalysisError } from "../../../src/domain/analysisErrorBase.js";
 import { projectAnalysisError } from "../../../src/domain/analysisErrorProjection.js";
 import {
   BUILD_REQUEST as REQUEST,
+  buildCaptureTest as it,
   buildCaptureFakes as fakes,
 } from "../../fixtures/buildCaptureFakes.js";
 import {

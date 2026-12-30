@@ -1,3 +1,4 @@
+import { testWaitDeadline } from "../../support/testWait.js";
 import { withCanonicalOutputSchema } from "../../fixtures/canonicalOutputSchema.js";
 import { fileURLToPath } from "node:url";
 
@@ -115,11 +116,14 @@ const callCurrentDocument = async (
 
   let result: Awaited<ReturnType<Client["callTool"]>>;
   try {
-    await client.connect(transport);
-    result = await client.callTool({
-      name: "current_document",
-      arguments: {},
-    });
+    await client.connect(transport, { timeout: testWaitDeadline() });
+    result = await client.callTool(
+      {
+        name: "current_document",
+        arguments: {},
+      },
+      { timeout: testWaitDeadline() },
+    );
     await inspectSession?.(client);
   } finally {
     await client.close();
@@ -211,7 +215,7 @@ describe("production stdio runtime", () => {
     );
 
     try {
-      await client.connect(transport);
+      await client.connect(transport, { timeout: testWaitDeadline() });
       // Keep catalog parity independent of initial target/provider startup.
       // Validate each called tool against its advertised definition without
       // asking the SDK to compile every unrelated output schema in the catalog.

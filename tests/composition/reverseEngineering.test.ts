@@ -118,7 +118,7 @@ describe("reverse engineering command services", () => {
     }[] = [];
     const service = new ReverseEngineeringService({
       environment: {
-        REA_OBJDUMP_COMMAND: "/tools/objdump",
+        REA_OBJDUMP_COMMAND: resolve("/tools/objdump"),
         DEBUGINFOD_URLS: "https://debug.example.invalid",
       },
       runOwned: async (spawn) => {
@@ -216,7 +216,7 @@ it.each([
     await writeFile(path, "inert artifact");
     const calls: (readonly string[])[] = [];
     const service = new ReverseEngineeringService({
-      environment: { REA_OBJDUMP_COMMAND: "/tools/objdump" },
+      environment: { REA_OBJDUMP_COMMAND: resolve("/tools/objdump") },
       runOwned: async (spawn) => {
         calls.push(spawn.arguments);
         return ownedOutput("captured stdout", "captured stderr");
@@ -368,7 +368,7 @@ describe("Rizin command service", () => {
     await writeFile(path, "fixture");
     const calls: { command: string; args: readonly string[] }[] = [];
     const service = new ReverseEngineeringService({
-      environment: { REA_RIZIN_COMMAND: "/tools/rizin" },
+      environment: { REA_RIZIN_COMMAND: resolve("/tools/rizin") },
       runOwned: async (spawn) => {
         calls.push({ command: spawn.command, args: spawn.arguments });
         return ownedOutput(
@@ -495,7 +495,7 @@ it("passes decoder and map inputs to Rizin before the path and records them", as
   await writeFile(path, Buffer.from([0x70, 0x47]));
   const calls: (readonly string[])[] = [];
   const service = new ReverseEngineeringService({
-    environment: { REA_RIZIN_COMMAND: "/tools/rizin" },
+    environment: { REA_RIZIN_COMMAND: resolve("/tools/rizin") },
     runOwned: async (spawn) => {
       calls.push(spawn.arguments);
       return ownedOutput("bx lr\n");

@@ -1,4 +1,4 @@
-import { isAbsolute, join, posix, resolve, win32 } from "node:path";
+import hostPaths, { posix, win32 } from "node:path";
 
 import { err, ok, type Result } from "../domain/result.js";
 import { isQualifiedCallerPath } from "../filesystem/callerPath.js";
@@ -16,6 +16,17 @@ export interface ClientRootContext {
   readonly env: Readonly<NodeJS.ProcessEnv>;
 }
 
+/** A simulated client can still read a real directory on this host. */
+export const clientHomePaths = (
+  home: string,
+  platform: NodeJS.Platform,
+): typeof posix =>
+  !isQualifiedCallerPath(home, platform) && isQualifiedCallerPath(home)
+    ? hostPaths
+    : platform === "win32"
+      ? win32
+      : posix;
+
 /**
  * `XDG_CONFIG_HOME || ~/.config`: an empty value is unset and a relative value
  * is kept, resolving against the reader's working directory. This is the
@@ -26,8 +37,9 @@ export interface ClientRootContext {
 export const xdgConfigHomeOrDefault = ({
   home,
   env,
-}: Pick<ClientRootContext, "home" | "env">): string =>
-  env.XDG_CONFIG_HOME || join(home, ".config");
+  platform,
+}: ClientRootContext): string =>
+  env.XDG_CONFIG_HOME || clientHomePaths(home, platform).join(home, ".config");
 
 /**
  * The XDG Base Directory rule: only an absolute `XDG_CONFIG_HOME` counts;
@@ -41,15 +53,19 @@ export const absoluteXdgConfigHome = ({
   const value = env.XDG_CONFIG_HOME;
   return value !== undefined && posix.isAbsolute(value)
     ? value
-    : join(home, ".config");
+    : posix.join(home, ".config");
 };
 
 /** MCPorter's expandHome: a leading `~` path segment names the home folder. */
-export const mcporterExpandHome = (value: string, home: string): string =>
+export const mcporterExpandHome = (
+  value: string,
+  home: string,
+  platform: NodeJS.Platform,
+): string =>
   value === "~"
     ? home
     : value.startsWith("~/") || value.startsWith("~\\")
-      ? join(home, value.slice(2))
+      ? clientHomePaths(home, platform).join(home, value.slice(2))
       : value;
 
 /**
@@ -63,7 +79,11 @@ export const mcporterXdgConfigHome = ({
   platform,
   env,
 }: ClientRootContext): string | undefined => {
-  const value = mcporterExpandHome(env.XDG_CONFIG_HOME?.trim() ?? "", home);
+  const value = mcporterExpandHome(
+    env.XDG_CONFIG_HOME?.trim() ?? "",
+    home,
+    platform,
+  );
   return (platform === "win32" ? win32 : posix).isAbsolute(value)
     ? value
     : undefined;
@@ -82,6 +102,8 @@ export const vscodeUserDirectory = (
   { home, platform, env }: ClientRootContext,
   dataFolder = "Code",
 ): string => {
+  const paths = clientHomePaths(home, platform);
+  const { join } = paths;
   const userData =
     env.VSCODE_PORTABLE && dataFolder === "Code"
       ? join(env.VSCODE_PORTABLE, "user-data")
@@ -91,15 +113,13 @@ export const vscodeUserDirectory = (
           ? join(windowsAppDataRoots(home, env).roaming, dataFolder)
           : platform === "darwin"
             ? join(home, "Library", "Application Support", dataFolder)
-            : join(xdgConfigHomeOrDefault({ home, env }), dataFolder);
-  // The catalog can describe Windows clients on another host; retain its
-  // drive-absolute paths instead of resolving them against that host cwd.
-  const absoluteUserData =
-    platform === "win32" && win32.isAbsolute(userData) && !isAbsolute(userData)
-      ? userData
-      : isAbsolute(userData)
-        ? resolve(userData)
-        : resolve(env.VSCODE_CWD || process.cwd(), userData);
+            : join(xdgConfigHomeOrDefault({ home, env, platform }), dataFolder);
+  // A relative selection uses the supplied working directory on the host.
+  const absoluteUserData = paths.isAbsolute(userData)
+    ? userData
+    : env.VSCODE_CWD
+      ? paths.resolve(env.VSCODE_CWD, userData)
+      : hostPaths.resolve(userData);
   return join(absoluteUserData, "User");
 };
 

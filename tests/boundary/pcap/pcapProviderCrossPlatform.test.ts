@@ -41,7 +41,7 @@ import type { PcapCommandLauncher } from "../../../src/pcap/PcapCommand.js";
 import { projectAnalysisError } from "../../../src/domain/analysisErrorProjection.js";
 import type { PcapRequest } from "../../../src/domain/pcap/pcapAnalysis.js";
 import { cleanupOwnedProcessGroup } from "../../../src/process/ProcessOwnership.js";
-import { spawnOwnedProviderProcess } from "../../../src/process/ProviderProcess.js";
+import { spawnNodeWorker } from "../../fixtures/nodeProviderProcess.js";
 
 const isWindows = process.platform === "win32";
 const hasNativeBound = process.platform === "linux" || isWindows;
@@ -332,7 +332,7 @@ it.each([0, 7])(
     let mayClean = false;
     let launches = 0;
     const launcher: PcapCommandLauncher = async (spawn) => {
-      const launched = await spawnOwnedProviderProcess({
+      const launched = await spawnNodeWorker({
         ...spawn,
         command: process.execPath,
         arguments: [
@@ -340,6 +340,7 @@ it.each([0, 7])(
           `process.stdout.write("TShark (Wireshark) 4.6.6\\n"); process.exitCode = ${exitCode}`,
         ],
         expectedCommand: process.execPath,
+        windowsVerbatimArguments: false,
       });
       launches++;
       if (launches !== 1) return launched;
@@ -467,7 +468,9 @@ it.runIf(hasNativeBound)(
 
 it("reports a missing binary as a capability gap", async () => {
   const provider = new PcapProvider({
-    environment: { REA_TSHARK_COMMAND: "/nonexistent/tshark" },
+    environment: {
+      REA_TSHARK_COMMAND: join(import.meta.dirname, "missing-tshark"),
+    },
   });
   expect(await provider.inspectAvailability()).toMatchObject({
     status: "unavailable",

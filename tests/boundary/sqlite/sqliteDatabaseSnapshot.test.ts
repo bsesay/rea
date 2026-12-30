@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import {
   lstat,
   open,
@@ -320,7 +321,7 @@ it("rejects a database changed after its copy but before WAL acquisition", async
   });
   expect(changed).toBe(true);
   expect(
-    Buffer.compare(await readFile(`${root}/database.snapshot`), initial),
+    Buffer.compare(await readFile(join(root, "database.snapshot")), initial),
   ).toBe(0);
 });
 
@@ -354,7 +355,7 @@ describe("SQLite snapshot streaming copy and destination isolation", () => {
   it("streams multi-megabyte DB and WAL files byte-for-byte", async () => {
     const workspace = await createTestWorkspace("rea-sqlite-large-stream-");
     const resourceScope = new ArtifactResourceScope();
-    const dbPath = `${workspace.root}/large.db`;
+    const dbPath = join(workspace.root, "large.db");
     const db = new DatabaseSync(dbPath);
     onTestFinished(async () => {
       db.close();
@@ -399,7 +400,9 @@ describe("SQLite snapshot streaming copy and destination isolation", () => {
     await writeFile(database.walPath, Buffer.alloc(0));
     const result = await capture();
     expect(result.wal?.path).toBe(database.walPath);
-    expect((await readFile(`${root}/database.snapshot-wal`)).length).toBe(0);
+    expect((await readFile(join(root, "database.snapshot-wal"))).length).toBe(
+      0,
+    );
   });
 
   it("isolates destination ENOENT from source container-identity attribution", async () => {
@@ -420,7 +423,7 @@ describe("SQLite snapshot streaming copy and destination isolation", () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).toMatchObject({
       code: "ENOENT",
-      path: `${root}/database.snapshot`,
+      path: join(root, "database.snapshot"),
     });
   });
 });
@@ -428,7 +431,7 @@ describe("SQLite snapshot streaming copy and destination isolation", () => {
 describe("SQLite snapshot destination cleanup lifecycle", () => {
   it("retains source and destination handles across write and close failures and retries cleanup", async () => {
     const { database, root, resourceScope, capture } = await fixture();
-    const destinationPath = `${root}/database.snapshot`;
+    const destinationPath = join(root, "database.snapshot");
     let denySourceClose = true;
     let denyDestWrite = true;
     let denyDestClose = true;
@@ -496,7 +499,7 @@ describe("SQLite snapshot destination cleanup lifecycle", () => {
   it("handles cancellation during destination close and retains failed close until retry", async () => {
     for (const failClose of [false, true]) {
       const { database, root, resourceScope, capture } = await fixture();
-      const destinationPath = `${root}/database.snapshot`;
+      const destinationPath = join(root, "database.snapshot");
       const controller = new AbortController();
       let denyDestClose = failClose;
       const fileSystem: StableArtifactFileSystem = {

@@ -8,7 +8,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -70,7 +70,10 @@ const writeBundle = async (path: string, content: string): Promise<void> => {
 describe("macOS Hopper staging isolation", () => {
   it("rejects a staged bundle without its launcher before moving the original", async () => {
     const root = await temporaryRoot();
-    const destination = join(root, "Applications/Hopper Disassembler.app");
+    const destination = posix.join(
+      root,
+      "Applications/Hopper Disassembler.app",
+    );
     await writeBundle(destination, "original installation");
     let stagingRoot = "";
 
@@ -108,7 +111,7 @@ describe("macOS Hopper staging isolation", () => {
   it("leaves pre-existing staging-looking sibling directories untouched", async () => {
     const root = await temporaryRoot();
     const applications = join(root, "Applications");
-    const destination = join(applications, "Hopper Disassembler.app");
+    const destination = posix.join(applications, "Hopper Disassembler.app");
     const oldStage = `${destination}.rea-stage`;
     const oldPrevious = `${oldStage}-previous`;
     await Promise.all([
@@ -148,7 +151,10 @@ describe("macOS Hopper staging isolation", () => {
 describe("macOS Hopper replacement ownership", () => {
   it("keeps the committed replacement when owned-root cleanup fails", async () => {
     const root = await temporaryRoot();
-    const destination = join(root, "Applications/Hopper Disassembler.app");
+    const destination = posix.join(
+      root,
+      "Applications/Hopper Disassembler.app",
+    );
     await writeBundle(destination, "previous installation");
     let stagingRoot = "";
     let failedCleanup = false;
@@ -200,7 +206,10 @@ describe("macOS Hopper replacement ownership", () => {
 
   it("retains a moved backup and never overwrites a later destination on rollback", async () => {
     const root = await temporaryRoot();
-    const destination = join(root, "Applications/Hopper Disassembler.app");
+    const destination = posix.join(
+      root,
+      "Applications/Hopper Disassembler.app",
+    );
     await writeBundle(destination, "original installation");
     let stagingRoot = "";
     let backupMoved = false;

@@ -1,5 +1,5 @@
 import { chmod, mkdir, realpath, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import { expect, it as test, vi } from "vitest";
 import { withVerifierCleanup } from "../scripts/lib/verifier-cleanup.mjs";
@@ -1162,17 +1162,14 @@ test.each([
   "keeps Hopper selection exact when $kind",
   async ({ homeUnknown, available, classification, timeout }) => {
     const home = await createTestTempDirectory("rea-dsh-hopper-home-");
-    const explicit = join(home, "explicit-hopper");
-    const literalHome = join(home, "client-home");
-    const fallbackHome = join(home, "fallback-home");
+    // The client settings model macOS, while the registration lives on the host.
+    const explicit = "/opt/explicit-hopper";
+    const literalHome = "/Users/client-home";
+    const fallbackHome = "/Users/fallback-home";
     const userLauncher = (account: string) =>
-      join(
+      posix.join(
         account,
-        "Applications",
-        "Hopper Disassembler.app",
-        "Contents",
-        "MacOS",
-        "hopper",
+        "Applications/Hopper Disassembler.app/Contents/MacOS/hopper",
       );
     const found =
       available === "system"
@@ -1193,7 +1190,7 @@ test.each([
         "        command: rea",
         "        args: [mcp]",
         "        env:",
-        `          XDG_CONFIG_HOME: ${JSON.stringify(join(home, "config"))}`,
+        "          XDG_CONFIG_HOME: /Users/client-config",
         ...(homeUnknown
           ? [
               "          HOME: !!js caller.home",

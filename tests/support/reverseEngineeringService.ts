@@ -197,6 +197,10 @@ export const findsNoExecutable: Lookup = async () => ({
   checked: [],
 });
 
+/** Defer bare command lookup to the injected process boundary even on Windows. */
+export const fixtureCommandPort = (environment: Readonly<NodeJS.ProcessEnv>) =>
+  createReverseEngineeringCommandPort(environment, "linux");
+
 /** Compose the production provider profiles while allowing service-boundary fakes. */
 export class TestReverseEngineeringService extends ReverseEngineeringService {
   constructor(options: TestServiceOptions = {}) {
@@ -205,8 +209,7 @@ export class TestReverseEngineeringService extends ReverseEngineeringService {
     super({
       ...rest,
       environment,
-      commands:
-        options.commands ?? createReverseEngineeringCommandPort(environment),
+      commands: options.commands ?? fixtureCommandPort(environment),
       ...(run !== undefined
         ? { processes: { lookup, runOwned: ownedFakeCommand(run) } }
         : runOwned !== undefined

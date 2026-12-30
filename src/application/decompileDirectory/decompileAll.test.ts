@@ -1,3 +1,4 @@
+import { symbolicLinksAvailable } from "../../../tests/fixtures/symbolicLinks.js";
 import {
   mkdir,
   readFile,
@@ -26,9 +27,9 @@ import {
   COMMIT_GROUP_MAX_OPEN_MS,
   COMMIT_GROUP_SIZE,
   OUTPUT_IO_STREAK_LIMIT,
+  FUNCTION_WAIT_REPORT_INTERVAL_MS,
 } from "./decompileAll.js";
 import { DecompileExport } from "./exportTree.js";
-import { FUNCTION_WAIT_REPORT_INTERVAL_MS } from "./decompileAll.js";
 import { ExportResources } from "./exportResources.js";
 import { selectProcedures, validateDecompileBounds } from "./selection.js";
 import { OwnedFileHandle } from "../../filesystem/OwnedFileHandle.js";
@@ -1645,22 +1646,25 @@ describe("decompile_all identity and recovery", () => {
 describe("decompile_all untrusted directory and provider facts", () => {
   const directory = useOutputDirectory();
 
-  it("refuses a journal that is a symlink and leaves its target unchanged", async () => {
-    expect((await run(harness().tools, directory(), { limit: 1 })).ok).toBe(
-      true,
-    );
-    const journalPath = join(directory(), DECOMPILE_DIRECTORY_JOURNAL_NAME);
-    const outside = join(directory(), "..", "outside.jsonl");
-    const torn = `${await readFile(journalPath, "utf8")}{"kind":"func`;
-    await writeFile(outside, torn);
-    await rm(journalPath);
-    await symlink(outside, journalPath);
-    const next = harness();
-    const resumed = await run(next.tools, directory(), { resume: true });
-    expect(resumed.ok).toBe(false);
-    expect(of(next.calls, "procedure_pseudo_code")).toHaveLength(0);
-    expect(await readFile(outside, "utf8")).toBe(torn);
-  });
+  it.runIf(symbolicLinksAvailable)(
+    "refuses a journal that is a symlink and leaves its target unchanged",
+    async () => {
+      expect((await run(harness().tools, directory(), { limit: 1 })).ok).toBe(
+        true,
+      );
+      const journalPath = join(directory(), DECOMPILE_DIRECTORY_JOURNAL_NAME);
+      const outside = join(directory(), "..", "outside.jsonl");
+      const torn = `${await readFile(journalPath, "utf8")}{"kind":"func`;
+      await writeFile(outside, torn);
+      await rm(journalPath);
+      await symlink(outside, journalPath);
+      const next = harness();
+      const resumed = await run(next.tools, directory(), { resume: true });
+      expect(resumed.ok).toBe(false);
+      expect(of(next.calls, "procedure_pseudo_code")).toHaveLength(0);
+      expect(await readFile(outside, "utf8")).toBe(torn);
+    },
+  );
 
   it("keeps a function's file name after a failed retry that recorded no path", async () => {
     expect((await run(harness().tools, directory())).ok).toBe(true);

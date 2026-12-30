@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import {
   HOME,
@@ -16,6 +16,7 @@ import { LINUX_ARGUMENT_VECTOR_BYTES } from "../../../src/desktop/BuildComputerC
 import {
   BUILD_REQUEST as REQUEST,
   BUILD_TASK as TASK,
+  buildCaptureTest as it,
   buildCaptureFakes as fakes,
 } from "../../fixtures/buildCaptureFakes.js";
 import {
@@ -487,7 +488,7 @@ it("exports a task larger than the old 96 KiB refusal and keeps its prompt", asy
   });
 });
 
-it("refuses capture steps out of order and a capture of a bundle's computer", async () => {
+test("refuses capture steps out of order and a capture of a bundle's computer", async () => {
   const bundled = await fakes();
   const fromBundle = await startBuildComputer(bundled.client, {
     kind: "bundle",

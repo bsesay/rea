@@ -20,6 +20,7 @@ import { AnalysisResourceConstraintError } from "../../../src/domain/analysisErr
 import { releaseExposureReportSchema } from "../../../src/domain/releaseExposure.js";
 import { prependAsarJsonWhitespace } from "../../fixtures/asarHeader.js";
 import { thinFuseImage } from "../../fixtures/electron/fuseImage.js";
+import { symbolicLinksAvailable } from "../../fixtures/symbolicLinks.js";
 import { createTestTempDirectory } from "../../fixtures/temporaryDirectory.js";
 
 describe("release exposure Deno filesystem boundary", () => {
@@ -150,26 +151,27 @@ describe("release exposure filesystem boundary", () => {
     }
   });
 
-  it("rejects a missing path and a symlink", async () => {
+  it.for([
+    { kind: "missing path", reason: "invalid_value" },
+    { kind: "symlink", reason: "invalid_format" },
+  ])("rejects a $kind", async ({ kind, reason }, context) => {
+    if (kind === "symlink" && !symbolicLinksAvailable) context.skip();
     const root = await createTestTempDirectory("rea-release-exposure-files-");
-    const path = join(root, "hello.txt");
-    const alias = join(root, "alias.txt");
-    await writeFile(path, "hello\n");
-    await symlink(path, alias);
+    const candidate = join(root, "selected.txt");
+    if (kind === "symlink") {
+      const target = join(root, "hello.txt");
+      await writeFile(target, "hello\n");
+      await symlink(target, candidate);
+    }
     const service = createReleaseExposureService();
     try {
-      for (const [candidate, reason] of [
-        [alias, "invalid_format"],
-        [join(root, "missing.txt"), "invalid_value"],
-      ] as const) {
-        const result = await service.inspect({ path: candidate });
-        if (result.ok) throw new Error("Expected file acquisition failure");
-        expect(result.error).toMatchObject({
-          _tag: "AnalysisInputError",
-          operation: "audit_release_exposure",
-          issues: [{ path: ["path"], reason, message: expect.any(String) }],
-        });
-      }
+      const result = await service.inspect({ path: candidate });
+      if (result.ok) throw new Error("Expected file acquisition failure");
+      expect(result.error).toMatchObject({
+        _tag: "AnalysisInputError",
+        operation: "audit_release_exposure",
+        issues: [{ path: ["path"], reason, message: expect.any(String) }],
+      });
     } finally {
       await service.close();
     }

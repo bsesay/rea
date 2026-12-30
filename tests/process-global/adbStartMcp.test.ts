@@ -55,7 +55,11 @@ it.each(["start_adb_app", "start_adb_activity"] as const)(
           throw new Error("must not start deep provider");
         }),
       },
-      { adbDeviceAnalysis: new AdbProvider({ environment: {} }) },
+      {
+        adbDeviceAnalysis: new AdbProvider({
+          environment: { REA_ADB_PATH: process.execPath },
+        }),
+      },
     );
     onTestFinished(() => server.close());
     const [clientTransport, serverTransport] =

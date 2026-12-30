@@ -38,11 +38,11 @@ const command = currentClientRegistrationCommand();
 
 describe("Pi user configuration paths", () => {
   it.each([
-    [undefined, join("/home/a/.pi/agent")],
-    ["", join("/home/a/.pi/agent")],
+    [undefined, "/home/a/.pi/agent"],
+    ["", "/home/a/.pi/agent"],
     ["/custom/agent", "/custom/agent"],
     ["~", "/home/a"],
-    ["~/custom/agent", join("/home/a/custom/agent")],
+    ["~/custom/agent", "/home/a/custom/agent"],
     ["agent", "agent"],
     ["./agent", "./agent"],
     [" agent ", " agent "],
@@ -514,11 +514,18 @@ it.runIf(process.platform === "win32")(
         matchingPi,
         undefined,
         "win32",
-        { projectDirectory },
+        { projectDirectory, mode: "ownership" },
       ),
     ).toMatchObject({
       ok: true,
-      value: { scope: "user", launcherScope: "user" },
+      value: {
+        scope: "user",
+        launcherScope: "user",
+        declarations: [{ source: { sourcePath: matchingPi.configPath } }],
+        projectUserAliases: [
+          { path: configPath, source: { sourcePath: matchingPi.configPath } },
+        ],
+      },
     });
   },
 );

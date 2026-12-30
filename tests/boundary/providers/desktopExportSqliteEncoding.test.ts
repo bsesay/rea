@@ -1,3 +1,4 @@
+import { pythonCommand } from "../../fixtures/pythonCommand.js";
 import { writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -37,7 +38,7 @@ print(json.dumps({"entry": entry, "native": native, "verdicts": evaluate(checks,
     await writeFile(script, program, "utf8");
     const result = JSON.parse(
       execFileSync(
-        "python3",
+        pythonCommand,
         [
           "-I",
           "-B",

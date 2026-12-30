@@ -1,3 +1,4 @@
+import { pythonCommand } from "../../fixtures/pythonCommand.js";
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -546,7 +547,7 @@ describe("ZIP directory counts and volume admission in the exported module", () 
       "many.zip",
     );
     // An independent writer emits an original Zip64 archive, not a decoder-copy fixture.
-    execFileSync("python3", [
+    execFileSync(pythonCommand, [
       "-I",
       "-B",
       "-c",

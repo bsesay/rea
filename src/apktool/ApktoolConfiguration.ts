@@ -419,7 +419,8 @@ const probeApktoolVersion = async (
       cause,
       primary,
       "inspect_apktool_client",
-      root,
+      // A standalone preparation failure owns descriptors, never a launched command.
+      cause instanceof OwnedCommandFailure ? root : undefined,
     );
     throw retained === primary ? failure : retained;
   }

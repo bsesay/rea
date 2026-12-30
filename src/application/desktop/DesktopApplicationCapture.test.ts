@@ -18,10 +18,13 @@ import {
   type FileHandle,
 } from "node:fs/promises";
 import { hostname, userInfo } from "node:os";
-import { join } from "node:path";
+import { join, posix, resolve } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { createPosixTempDirectory } from "../../../tests/fixtures/posixTempDirectory.js";
+import { workflowBashCommand } from "../../../tests/support/workflowGit.js";
+import * as commands from "../../process/ExecFileOutput.js";
 import { createTestTempDirectory } from "../../../tests/fixtures/temporaryDirectory.js";
 import {
   AnalysisError,
@@ -91,9 +94,22 @@ const executable = async (path: string, text: string) => {
 
 /** A fake application and an `xprop` stub that reports its window while it runs. */
 const fixture = async () => {
-  const root = await createTestTempDirectory("desktop-capture-");
-  const home = join(root, "home");
-  const bin = join(root, "bin");
+  const root = await createPosixTempDirectory("desktop-capture-");
+  const home = posix.join(root, "home");
+  const bin = posix.join(root, "bin");
+  const xprop = posix.join(bin, "xprop");
+  if (process.platform === "win32") {
+    // Windows needs an explicit shell to launch the fixture's xprop script.
+    const run = commands.execFileOutput;
+    const launch = vi
+      .spyOn(commands, "execFileOutput")
+      .mockImplementation((command, args, options) =>
+        command === xprop
+          ? run(workflowBashCommand, [resolve(xprop), ...args], options)
+          : run(command, args, options),
+      );
+    onTestFinished(() => launch.mockRestore());
+  }
   const windowFile = join(root, "window-open");
   await mkdir(join(home, ".config/fakeapp"), { recursive: true });
   await writeFile(join(home, ".config/fakeapp/state.ini"), "count=0\n");
@@ -113,7 +129,7 @@ const fixture = async () => {
     [
       "#!/bin/sh",
       `if [ -f "${join(root, "display-broken")}" ]; then exit 1; fi`,
-      `if [ "$1" = "-root" ] && [ -f "${join(root, "no-client-list")}" ]; then echo "_NET_CLIENT_LIST:  not found."; exit 0; fi`,
+      `if [ "$1" = "-root" ] && [ -f "${resolve(root, "no-client-list")}" ]; then echo "_NET_CLIENT_LIST:  not found."; exit 0; fi`,
       'if [ "$1" = "-root" ]; then',
       `  if [ -f "${windowFile}" ]; then echo "_NET_CLIENT_LIST: window id # 0x100001"; else echo "_NET_CLIENT_LIST: window id # "; fi`,
       "else",
@@ -131,6 +147,7 @@ const fixture = async () => {
       PATH: `${bin}:/usr/bin:/bin`,
       HOME: home,
       DISPLAY: ":99",
+      ...(process.platform === "win32" ? { REA_XPROP_COMMAND: xprop } : {}),
     },
   };
 };
@@ -235,7 +252,7 @@ describe("captureDesktopApplication refusals", () => {
 
   it("refuses a window manager that does not publish its client list", async () => {
     const { root, environment } = await fixture();
-    await writeFile(join(root, "no-client-list"), "");
+    await writeFile(resolve(root, "no-client-list"), "");
     const output = join(root, "out");
 
     const refused = await captureDesktopApplication(
@@ -1444,8 +1461,8 @@ it.for([
   async ({ completion, cancel, typedReason }) => {
     const { root, home, environment } = await fixture();
     const source = "https://vendor.example/repo stable/main amd64 Packages";
-    const sources = join(root, "vendor.list");
-    const key = join(root, "vendor.gpg");
+    const sources = posix.join(root, "vendor.list");
+    const key = posix.join(root, "vendor.gpg");
     await writeFile(key, VENDOR_A.key);
     await writeFile(
       sources,
@@ -1462,7 +1479,7 @@ it.for([
       "Release: stable",
       "Component: main",
       "Base-URI: https://vendor.example/repo/",
-      `Filename: ${join(root, "Packages")}`,
+      `Filename: ${posix.join(root, "Packages")}`,
     ].join("\n");
     const output = join(root, "capture-keyring");
     const controller = new AbortController();

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { toolContract } from "../../../src/contracts/toolContracts.js";
 import { parseDesktopTask } from "../../../src/domain/desktop/appTask.js";
@@ -22,6 +22,7 @@ import {
 import {
   BUILD_REQUEST as REQUEST,
   BUILD_TASK as TASK,
+  buildCaptureTest as it,
   buildCaptureFakes,
 } from "../../fixtures/buildCaptureFakes.js";
 import {
@@ -38,6 +39,8 @@ import { phaseGate } from "../../support/lifecycleHarness.js";
 import { AgentEnvComputer } from "../../../src/desktop/AgentEnvComputer.js";
 import { DesktopBuildSecrets } from "../../../src/application/desktop/DesktopBuildSecrets.js";
 
+import { privateSecretReads } from "../../../src/desktop/BuildSecretFiles.fixture.js";
+
 // Made-up values, never real credentials.
 const VALUE = "e-Plum7-Kite-Throwaway-42";
 
@@ -52,13 +55,17 @@ const secretsConfig = async (
     await writeFile(join(folder, handle), text);
     await chmod(join(folder, handle), mode);
   }
+  privateSecretReads(folder, (handle) => {
+    const entry = files[handle];
+    return entry !== undefined && (entry.mode ?? 0o600) === 0o600;
+  });
   return config;
 };
 
 const errorMessage = (result: unknown) =>
   parseMcpToolError(result as CallToolResult).error.message;
 
-it("types a secret from its handle's file, showing neither its value nor an image, and refuses unsafe handles", async () => {
+test("types a secret from its handle's file, showing neither its value nor an image, and refuses unsafe handles", async () => {
   const { computer, runner } = await buildComputerFakes();
   const config = await secretsConfig({
     master: { text: `${VALUE}\n` },
@@ -159,7 +166,7 @@ const taskBundle = async (app: string) => {
   return bundle;
 };
 
-it("records a typed secret in witness.json by its handle, and no typed value anywhere", async () => {
+test("records a typed secret in witness.json by its handle, and no typed value anywhere", async () => {
   const app: FakeApp = {
     name: "notes",
     state: lines("milk"),

@@ -3,11 +3,12 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { expect, it, vi } from "vitest";
+import { expect, vi } from "vitest";
 
 import {
   BUILD_REQUEST as REQUEST,
   BUILD_TASK as TASK,
+  buildCaptureTest as it,
   buildCaptureFakes,
 } from "../../fixtures/buildCaptureFakes.js";
 import { callOk, startBuildComputer } from "../../fixtures/buildComputerMcp.js";

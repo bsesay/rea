@@ -2,6 +2,8 @@ import { constants, type Stats } from "node:fs";
 import { link, mkdtemp, open, realpath, rename } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
+import { setTimeout as delay } from "node:timers/promises";
+import { HOST_PLATFORM } from "../platform/HostPlatform.js";
 import { AnalysisCleanupLease } from "../resources/index.js";
 import { fileHandleMatchesBytes } from "../filesystem/fileHandleMatchesBytes.js";
 import { OwnedFileHandle } from "../filesystem/OwnedFileHandle.js";
@@ -157,12 +159,16 @@ export class SkillFilePublication {
     }
   }
 
-  async publish(): Promise<void> {
+  async #assertReady(): Promise<void> {
     await this.staging.assertReadyForPublication(this.stagedPath);
     if (
       !(await publicationPathMatchesSelection(this.path, this.original?.state))
     )
       throw new SkillDestinationChangedError(this.path);
+  }
+
+  async publish(): Promise<void> {
+    await this.#assertReady();
     this.#attempted = true;
     if (this.original === undefined) {
       // Exclusive creation preserves a file created after the absence check.
@@ -181,7 +187,20 @@ export class SkillFilePublication {
         throw cause;
       }
     } else {
-      await rename(this.stagedPath, this.path);
+      try {
+        await rename(this.stagedPath, this.path);
+      } catch (cause: unknown) {
+        // A short-lived Windows sharing conflict can deny replacement. Retry
+        // once, only while both names still identify the admitted files.
+        if (
+          HOST_PLATFORM.platform !== "win32" ||
+          !(cause instanceof Error && "code" in cause && cause.code === "EPERM")
+        )
+          throw cause;
+        await delay(100);
+        await this.#assertReady();
+        await rename(this.stagedPath, this.path);
+      }
       this.staging.recordPublishedRename();
     }
     this.#publishedState = await this.owner.handle.stat();

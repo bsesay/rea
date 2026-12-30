@@ -239,7 +239,7 @@ describe("token windows and CLI presentation policy", () => {
             },
             exit: () => {},
           });
-          expect(text.length > 0).toBe(visible);
+          expect(text.length > 0, text).toBe(visible);
           expect(text).not.toContain("\uFFFD");
           if (visible && !flags.includes("--token-count"))
             expect(text).toContain("showing tokens 0–2 of");

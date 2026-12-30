@@ -68,96 +68,92 @@ const original = `${JSON.stringify({
 const report = (stdout: string, json: boolean) =>
   mcpRegistrationReportSchema.parse(json ? JSON.parse(stdout) : decode(stdout));
 
-cliTest(
-  "packaged default registration preserves Amp settings and repeats without another backup",
-  async ({ cli }) => {
-    for (const json of [false, true]) {
-      const f = await fixture(original);
-      const run = () =>
-        cli.run({
-          arguments: [
-            "mcp",
-            "add",
-            "--command",
-            "fixture-server --mcp",
-            ...(json ? ["--json"] : []),
-          ],
-          cwd: f.home,
-          environment: f.environment,
-        });
-      const first = await run();
-      expect(first.exitCode, first.stderr).toBe(0);
-      const outcome = report(first.stdout, json).clients.find(
-        (client) => client.client === "amp",
-      );
-      expect(outcome?.status).toBe("configured");
-      if (outcome?.status !== "configured" || outcome.backup_path === undefined)
-        throw Error("Missing Amp backup receipt.");
-      expect(await readFile(outcome.backup_path, "utf8")).toBe(original);
-      if (process.platform !== "win32")
-        expect((await stat(outcome.backup_path)).mode & 0o777).toBe(0o600);
-      expect(JSON.parse(await readFile(f.settings, "utf8"))).toEqual({
-        "amp.mcpServers": {
-          rea: {
-            command: "fixture-server",
-            args: ["--mcp"],
-            env: { KEEP_ME: "1" },
-          },
-          peer: { command: "peer" },
-        },
-        theme: "dark",
+cliTest.for([false, true])(
+  "packaged default registration preserves Amp settings and repeats without another backup (JSON: %s)",
+  async (json, { cli }) => {
+    const f = await fixture(original);
+    const run = () =>
+      cli.run({
+        arguments: [
+          "mcp",
+          "add",
+          "--command",
+          "fixture-server --mcp",
+          ...(json ? ["--json"] : []),
+        ],
+        cwd: f.home,
+        environment: f.environment,
       });
-      const before = await stat(f.settings);
-      const repeated = await run();
-      expect(repeated.exitCode, repeated.stderr).toBe(0);
-      expect(
-        report(repeated.stdout, json).clients.find(
-          (client) => client.client === "amp",
-        ),
-      ).toMatchObject({ status: "unchanged" });
-      expect((await stat(f.settings)).ino).toBe(before.ino);
-      expect(repeated.stderr).not.toContain("backup retained");
-      expect(await readdir(f.directory)).toEqual([
-        "settings.json",
-        "settings.json.rea.backup",
-      ]);
-    }
+    const first = await run();
+    expect(first.exitCode, first.stderr).toBe(0);
+    const outcome = report(first.stdout, json).clients.find(
+      (client) => client.client === "amp",
+    );
+    expect(outcome?.status).toBe("configured");
+    if (outcome?.status !== "configured" || outcome.backup_path === undefined)
+      throw Error("Missing Amp backup receipt.");
+    expect(await readFile(outcome.backup_path, "utf8")).toBe(original);
+    if (process.platform !== "win32")
+      expect((await stat(outcome.backup_path)).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(await readFile(f.settings, "utf8"))).toEqual({
+      "amp.mcpServers": {
+        rea: {
+          command: "fixture-server",
+          args: ["--mcp"],
+          env: { KEEP_ME: "1" },
+        },
+        peer: { command: "peer" },
+      },
+      theme: "dark",
+    });
+    const before = await stat(f.settings);
+    const repeated = await run();
+    expect(repeated.exitCode, repeated.stderr).toBe(0);
+    expect(
+      report(repeated.stdout, json).clients.find(
+        (client) => client.client === "amp",
+      ),
+    ).toMatchObject({ status: "unchanged" });
+    expect((await stat(f.settings)).ino).toBe(before.ino);
+    expect(repeated.stderr).not.toContain("backup retained");
+    expect(await readdir(f.directory)).toEqual([
+      "settings.json",
+      "settings.json.rea.backup",
+    ]);
   },
 );
 
-cliTest(
-  "packaged default registration reports an Amp failure without claiming its old entry changed",
-  async ({ cli }) => {
-    for (const initial of [
-      "broken JSON\n",
-      "null\n",
-      '{"amp.mcpServers":[]}\n',
-      original,
-    ] as const) {
-      const f = await fixture(initial);
-      if (initial === original) await mkdir(`${f.settings}.rea.backup`);
-      for (const json of [false, true]) {
-        const result = await cli.run({
-          arguments: ["mcp", "add", ...(json ? ["--json"] : [])],
-          cwd: f.home,
-          environment: f.environment,
-        });
-        expect(result.exitCode).toBe(1);
-        const document = report(result.stdout, json);
-        expect(document.ok).toBe(false);
-        expect(
-          document.clients.find((client) => client.client === "amp"),
-        ).toMatchObject({
-          status: "failed",
-          error: { code: expect.any(String), message: expect.any(String) },
-        });
-        expect(await readFile(f.settings, "utf8")).toBe(initial);
-        expect(await readdir(f.directory)).toEqual(
-          initial === original
-            ? ["settings.json", "settings.json.rea.backup"]
-            : ["settings.json"],
-        );
-      }
+cliTest.for([
+  { kind: "malformed", initial: "broken JSON\n" },
+  { kind: "null", initial: "null\n" },
+  { kind: "invalid servers", initial: '{"amp.mcpServers":[]}\n' },
+  { kind: "backup collision", initial: original },
+])(
+  "packaged default registration reports an Amp failure without claiming its old entry changed ($kind)",
+  async ({ initial }, { cli }) => {
+    const f = await fixture(initial);
+    if (initial === original) await mkdir(`${f.settings}.rea.backup`);
+    for (const json of [false, true]) {
+      const result = await cli.run({
+        arguments: ["mcp", "add", ...(json ? ["--json"] : [])],
+        cwd: f.home,
+        environment: f.environment,
+      });
+      expect(result.exitCode).toBe(1);
+      const document = report(result.stdout, json);
+      expect(document.ok).toBe(false);
+      expect(
+        document.clients.find((client) => client.client === "amp"),
+      ).toMatchObject({
+        status: "failed",
+        error: { code: expect.any(String), message: expect.any(String) },
+      });
+      expect(await readFile(f.settings, "utf8")).toBe(initial);
+      expect(await readdir(f.directory)).toEqual(
+        initial === original
+          ? ["settings.json", "settings.json.rea.backup"]
+          : ["settings.json"],
+      );
     }
   },
 );
@@ -183,41 +179,38 @@ cliTest(
   },
 );
 
-cliTest(
-  "timing globals retain registration and owned-document failure semantics",
-  async ({ cli }) => {
-    for (const arguments_ of [
-      ["--no-timings", "mcp", "add"],
-      ["--timings=false", "mcp", "add", "--json"],
-      ["mcp", "--timings=true", "add"],
-      ["mcp", "add", "--agent", "--no-timings", "amp", "--json"],
-      ["mcp", "add", "--agent", "--timings=false", "amp"],
-    ]) {
-      const f = await fixture(original);
-      const run = () =>
-        cli.run({
-          arguments: arguments_,
-          cwd: f.home,
-          environment: f.environment,
-        });
-      const registered = await run();
-      expect(registered.exitCode, registered.stdout).toBe(0);
-      expect(
-        JSON.parse(await readFile(f.settings, "utf8"))["amp.mcpServers"].rea
-          .env,
-      ).toEqual({ KEEP_ME: "1" });
-      expect(await readFile(`${f.settings}.rea.backup`, "utf8")).toBe(original);
-      await writeFile(f.settings, "broken JSON\n");
-      const rejected = await run();
-      expect(rejected.exitCode).toBe(1);
-      expect(
-        report(rejected.stdout, arguments_.includes("--json")).clients.find(
-          (client) => client.client === "amp",
-        ),
-      ).toMatchObject({ status: "failed" });
-      expect(await readFile(f.settings, "utf8")).toBe("broken JSON\n");
-      expect(await readFile(`${f.settings}.rea.backup`, "utf8")).toBe(original);
-    }
+cliTest.for([
+  ["--no-timings", "mcp", "add"],
+  ["--timings=false", "mcp", "add", "--json"],
+  ["mcp", "--timings=true", "add"],
+  ["mcp", "add", "--agent", "--no-timings", "amp", "--json"],
+  ["mcp", "add", "--agent", "--timings=false", "amp"],
+])(
+  "timing globals retain registration and owned-document failure semantics (case %#)",
+  async (arguments_, { cli }) => {
+    const f = await fixture(original);
+    const run = () =>
+      cli.run({
+        arguments: arguments_,
+        cwd: f.home,
+        environment: f.environment,
+      });
+    const registered = await run();
+    expect(registered.exitCode, registered.stdout).toBe(0);
+    expect(
+      JSON.parse(await readFile(f.settings, "utf8"))["amp.mcpServers"].rea.env,
+    ).toEqual({ KEEP_ME: "1" });
+    expect(await readFile(`${f.settings}.rea.backup`, "utf8")).toBe(original);
+    await writeFile(f.settings, "broken JSON\n");
+    const rejected = await run();
+    expect(rejected.exitCode).toBe(1);
+    expect(
+      report(rejected.stdout, arguments_.includes("--json")).clients.find(
+        (client) => client.client === "amp",
+      ),
+    ).toMatchObject({ status: "failed" });
+    expect(await readFile(f.settings, "utf8")).toBe("broken JSON\n");
+    expect(await readFile(`${f.settings}.rea.backup`, "utf8")).toBe(original);
   },
 );
 

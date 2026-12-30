@@ -221,7 +221,7 @@ describe("draftTaskFiles beside wide archive entries", () => {
         "document",
         "zip",
         zipped(SEED, [wide]),
-        zipped(email(STRING), [wide]),
+        zipped(email(STRING), [{ ...wide, view: [...wide.view] }]),
       ),
     });
 

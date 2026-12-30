@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { expect, it, onTestFinished, vi } from "vitest";
 
+import { PrivateRuntimeRoot } from "../../../../src/process/PrivateRuntimeRoot.js";
 import { HopperCancelledError } from "../../../../src/hopper/HopperErrors.js";
 import { HopperApplicationLauncher } from "../../../../src/hopper/BridgeLauncher.js";
 import { HopperClient } from "../../../../src/hopper/HopperClient.js";
@@ -11,7 +12,6 @@ import { createTestTempDirectory } from "../../../fixtures/temporaryDirectory.js
 const removal = vi.hoisted(() => ({
   root: undefined as string | undefined,
   failBootstrapWrite: false,
-  rootFailures: 0,
   bootstrapAttempts: 0,
 }));
 
@@ -33,10 +33,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
           removal.bootstrapAttempts++;
           throw new Error("injected bootstrap removal failure");
         }
-        if (args[0] === removal.root && removal.rootFailures > 0) {
-          removal.rootFailures--;
-          throw new Error("injected runtime removal failure");
-        }
       }
       return actual.rm(...args);
     },
@@ -47,7 +43,10 @@ it.each(["bootstrap", "launch"] as const)(
   "retries authoritative runtime cleanup after %s failure leaves its bootstrap behind",
   async (stage) => {
     removal.failBootstrapWrite = stage === "bootstrap";
-    removal.rootFailures = 1;
+    // Windows releases the directory via its native owner instead of fs.rm.
+    const closeRoot = vi
+      .spyOn(PrivateRuntimeRoot.prototype, "close")
+      .mockRejectedValueOnce(new Error("injected runtime removal failure"));
     removal.bootstrapAttempts = 0;
     const application = new HopperApplicationLauncher(
       {
@@ -72,7 +71,7 @@ it.each(["bootstrap", "launch"] as const)(
       },
     });
     onTestFinished(async () => {
-      removal.rootFailures = 0;
+      closeRoot.mockRestore();
       await client.close();
       removal.root = undefined;
       removal.failBootstrapWrite = false;
