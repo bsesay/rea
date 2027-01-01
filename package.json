@@ -56,6 +56,7 @@
     "bridge/native/NativeUIChildren.swift",
     "bridge/native/NativeUIValues.swift",
     "bridge/native/ReaNativeUI.swift",
+    "bridge/native/ReaWindowsUI.cs",
     "bridge/native/rea_lldb_tracer.py",
     "bridge/process/ProcessRunTokenReader.swift",
     "bridge/process/ProcessRunTokenReaderMain.swift",

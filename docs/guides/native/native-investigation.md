@@ -1303,6 +1303,41 @@ not an atomic observation of a running process or whole-program class coverage.
 ## Native desktop observation
 
 `observe_native_ui` captures one explicitly selected existing PID/window ID.
+
+### Windows
+
+Open the PE executable that owns a visible top-level window. Use the decimal
+HWND as `window_id`. The observer checks the owning process, image path and
+on-disk SHA-256, then rechecks the process lifetime and window owner before
+returning. It runs a supervised Windows PowerShell helper with .NET Framework
+UI Automation and Win32. It never starts the selected application.
+
+With one Character Map window already open, run this from the repository root.
+
+```powershell
+$app = Get-Process -Name charmap | Where-Object { $_.MainWindowHandle -ne 0 }
+if (@($app).Count -ne 1) { throw "Select one Character Map window" }
+$hwnd = $app.MainWindowHandle.ToInt64()
+node scripts/rea.mjs observe-native-ui $app.Path --pid $app.Id --window-id $hwnd --max-nodes 100 --json
+```
+
+For MCP, call `open_binary` on the same path, then `observe_native_ui` with
+`pid`, `window_id`, and optional `max_nodes` (default 500). Set `screenshot`
+to false for tree-only reads or `accessibility` to false for image-only reads.
+Finish with `close_binary`.
+
+The raw tree stays within the selected process. It reports supported Invoke
+and Toggle patterns without executing them. Password control text and
+descendants are omitted. Other text and screenshots may contain private data.
+Check `gaps` and `truncated` for omissions. The Windows reader visits up to
+2,048 elements at depths 0 through 64, with 512 UTF-16 units per text field.
+PrintWindow captures the selected HWND only and scales the PNG to fit within
+2,048 × 2,048 pixels. The source bitmap is limited to 64 MiB. A minimized
+window may have no image, and GPU-rendered or protected content can be blank.
+There is no desktop capture fallback. Interactive scenarios remain macOS-only.
+
+### macOS
+
 Screenshots use a selected-window ScreenCaptureKit
 filter on macOS 14+; accessibility reads stay within that window. Missing Screen
 Recording/Accessibility permissions produce actionable errors without broad

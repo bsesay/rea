@@ -1,3 +1,8 @@
+import {
+  WINDOWS_UI,
+  windowsUiCapabilities,
+} from "../native/windows/WindowsUiMetadata.js";
+
 import { HOST_PLATFORM } from "../platform/HostPlatform.js";
 import type { AnalysisSettingsReader } from "../domain/analysisSettings.js";
 import { snapshotEnvironment } from "../process/snapshotEnvironment.js";
@@ -27,7 +32,24 @@ export const managedStaticProviderDeclaration =
     },
   });
 
-/** Wire the three existing auxiliary AnalysisProvider implementations lazily. */
+export const windowsUiDeclarations = (
+  environment: Readonly<NodeJS.ProcessEnv>,
+  platform: NodeJS.Platform,
+): readonly AuxiliaryProviderDeclaration[] =>
+  platform === "win32"
+    ? [
+        {
+          identity: WINDOWS_UI,
+          capabilities: windowsUiCapabilities(),
+          load: async () =>
+            (
+              await import("../native/windows/WindowsUiProvider.js")
+            ).windowsUiProvider(environment),
+        },
+      ]
+    : [];
+
+/** Declare auxiliary providers without loading their implementations. */
 export const auxiliaryAnalysisProviderDeclarations = (
   selectedEnvironment: Readonly<NodeJS.ProcessEnv>,
   platform: NodeJS.Platform = HOST_PLATFORM.platform,
@@ -53,6 +75,7 @@ export const auxiliaryAnalysisProviderDeclarations = (
         return new NativeMacOSProvider(environment, undefined, platform);
       },
     },
+    ...windowsUiDeclarations(environment, platform),
     managedStaticProviderDeclaration(),
   ];
 };

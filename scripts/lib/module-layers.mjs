@@ -386,6 +386,8 @@ export const ENTRY_FILES = Object.freeze(
         "pwntools/PwntoolsProviderIdentity.ts",
         "pwntools/PwntoolsRecordedCrashProvider.ts",
         "windows/WindowsShortcutProvider.ts",
+        "windows/WindowsUiMetadata.ts",
+        "windows/WindowsUiProvider.ts",
       ],
       nuget: ["NugetNupkgProvider.ts", "NugetNupkgProviderIdentity.ts"],
       vsix: ["VsixPackageProvider.ts", "VsixPackageProviderIdentity.ts"],

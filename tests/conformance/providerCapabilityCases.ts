@@ -139,6 +139,7 @@ export const PROVIDER_CAPABILITY_CONFORMANCE: Readonly<
   nativeInitializers: {
     cases: ["tests/acceptance/nativeInitializersCli.test.ts"],
   },
+  nativeWindowsUi: { cases: ["tests/boundary/cli/windowsUi.test.ts"] },
   nativeMacOS: {
     cases: ["tests/acceptance/nativeMachoParenthesizedCli.test.ts"],
   },

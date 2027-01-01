@@ -10,6 +10,7 @@ it("keeps declaration discovery and client creation lazy and independently owned
   const declarations = auxiliaryAnalysisProviderDeclarations({});
   expect(declarations.map(({ identity }) => identity.id).sort()).toEqual([
     "native-macos",
+    ...(process.platform === "win32" ? ["native-windows-ui"] : []),
     "rea-artifact-graph",
     "rea-dotnet-static",
   ]);

@@ -30,7 +30,9 @@ export const nativeMacOSCapabilities = (
   const available = platform === "darwin";
   return Object.freeze(
     [
-      ...NATIVE_TOOL_CONTRACTS,
+      ...NATIVE_TOOL_CONTRACTS.filter(
+        ({ name }) => platform !== "win32" || name !== "observe_native_ui",
+      ),
       { name: "inspect_native_dispatch_metadata" as const },
     ].map((contract): CapabilityDescriptor => {
       const availability = available
@@ -43,6 +45,15 @@ export const nativeMacOSCapabilities = (
       return Object.freeze({
         provider: NATIVE_MACOS_PROVIDER_IDENTITY,
         operation: contract.name,
+        ...(contract.name === "observe_native_ui"
+          ? {
+              targetApplicability: {
+                kinds: ["executable"] as const,
+                formats: ["mach-o", "mach-o-universal"] as const,
+                reason: "Open a Mach-O executable for macOS UI observation.",
+              },
+            }
+          : {}),
         ...(contract.name === "inspect_native_dispatch_metadata"
           ? {
               analysisProfile: APPLE_DISPATCH_METADATA_ANALYSIS_PROFILE,

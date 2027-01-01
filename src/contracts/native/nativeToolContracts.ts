@@ -97,7 +97,7 @@ export const NATIVE_TOOL_CONTRACTS = [
       launchesProcess: true,
       writesFilesystem: true,
     }),
-    "Observe one already-running native app window by PID/window ID, bound to the active Mach-O target. Returns a bounded accessibility tree and window screenshot; screenshot or accessibility must be enabled. Permission denial does not broaden capture or launch the target. native_ui_deadline_ms sets this call's deadline independently of output and wait-step limits. Use capture_native_ui_scenario to interact.",
+    "Observe one already-running native app window by PID/window ID, bound to the active Mach-O (macOS) or PE (Windows) executable. Windows uses a decimal top-level HWND, UI Automation and PrintWindow. Returns a bounded accessibility tree and window screenshot; screenshot or accessibility must be enabled. Permission denial does not broaden capture or launch the target. native_ui_deadline_ms sets this call's deadline independently of output and wait-step limits. Interaction via capture_native_ui_scenario requires macOS.",
     nativeUiObservationInputSchema,
   ),
   native(

@@ -14,6 +14,7 @@ import { KunaProvider } from "../kuna/KunaProvider.js";
 import type { Logger } from "pino";
 import {
   auxiliaryAnalysisProviderDeclarations,
+  windowsUiDeclarations,
   managedStaticProviderDeclaration,
 } from "./auxiliaryAnalysisProviders.js";
 import { AnalysisProviderRegistry } from "../application/binary/AnalysisProviderRegistry.js";
@@ -216,6 +217,10 @@ export const createNativeBinarySession = (
     composeBinarySession(
       new AnalysisProviderRegistry([]),
       [
+        ...windowsUiDeclarations(
+          snapshotEnvironment(selectedEnvironment, platform),
+          platform,
+        ).map((d) => new LazyAnalysisProvider(d)),
         new NativeMacOSProvider(
           snapshotEnvironment(selectedEnvironment, platform),
           undefined,

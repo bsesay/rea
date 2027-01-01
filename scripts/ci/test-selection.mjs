@@ -136,12 +136,17 @@ const BRIDGE_OWNERS = [
     ],
   },
   {
-    patterns: ["bridge/native/*.swift", "bridge/native/*.py"],
+    patterns: [
+      "bridge/native/*.swift",
+      "bridge/native/*.py",
+      "bridge/native/*.cs",
+    ],
     explicitTests: PACKAGED_BRIDGE_TESTS,
     ownerGlobs: [
       "src/native/**/*.test.ts",
       "tests/**/native/**/*.test.ts",
       "tests/**/native*.test.ts",
+      "tests/boundary/cli/windowsUi.test.ts",
       "tests/**/lldb*.test.ts",
     ],
   },

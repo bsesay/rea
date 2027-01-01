@@ -101,6 +101,7 @@ import {
   KUNA_PROVIDER_IDENTITY,
 } from "../kuna/KunaProviderMetadata.js";
 import { MODEL_ARTIFACT_PROVIDER_IDENTITY } from "../model/ModelArtifactProviderIdentity.js";
+import { WINDOWS_UI } from "../native/windows/WindowsUiMetadata.js";
 import { NATIVE_MACOS_PROVIDER_IDENTITY } from "../native/NativeMacosProviderIdentity.js";
 import { PWNTOOLS_PROVIDER_IDENTITY } from "../native/pwntools/PwntoolsProviderIdentity.js";
 import { OBJDUMP_PROVIDER_IDENTITY } from "../objdump/ObjdumpProviderIdentity.js";
@@ -478,6 +479,9 @@ export const CAPABILITY_DECLARATIONS = {
     providers: [
       providerBinding(NATIVE_EXPORTS_PROVIDER, ["inspect_native_exports"]),
     ],
+  },
+  nativeWindowsUi: {
+    providers: [providerBinding(WINDOWS_UI, ["observe_native_ui"])],
   },
   nativeMacOS: {
     providers: [
