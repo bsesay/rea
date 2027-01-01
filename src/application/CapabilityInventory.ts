@@ -286,7 +286,6 @@ const MACHO_TARGET_OPERATIONS: ReadonlySet<string> = new Set([
   "inspect_macho",
   "list_architectures",
   "observe_native_calls",
-  "capture_native_ui_scenario",
 ]);
 
 const NAVIGATION_CONTEXT_MODES = [

@@ -481,7 +481,12 @@ export const CAPABILITY_DECLARATIONS = {
     ],
   },
   nativeWindowsUi: {
-    providers: [providerBinding(WINDOWS_UI, ["observe_native_ui"])],
+    providers: [
+      providerBinding(WINDOWS_UI, [
+        "observe_native_ui",
+        "capture_native_ui_scenario",
+      ]),
+    ],
   },
   nativeMacOS: {
     providers: [

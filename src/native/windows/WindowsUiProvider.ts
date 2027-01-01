@@ -10,15 +10,18 @@ import {
 } from "../../ports/AnalysisProvider.js";
 import {
   AnalysisInputError,
+  AnalysisTimeoutError,
   AnalysisCapabilityUnavailableError,
   cancelledBy,
 } from "../../domain/analysisErrorCore.js";
+import type { AnalysisError } from "../../domain/analysisErrorBase.js";
 import { ProviderAdapterError } from "../../domain/providerAdapterError.js";
 import { ProviderCleanupError } from "../../domain/providerCleanupError.js";
 import { ok, err } from "../../domain/result.js";
 import { targetApplicabilityRefusal } from "../../domain/targetApplicability.js";
 import {
   nativeUiObservationInputSchema,
+  nativeUiScenarioInputSchema,
   nativeUiSnapshotSchema,
   nativeUiResultSchema,
 } from "../../domain/native/nativeUiObservation.js";
@@ -46,6 +49,7 @@ $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 try {
   $request = ConvertFrom-Json -InputObject $env:REA_UI_REQUEST
+  [Environment]::SetEnvironmentVariable('REA_UI_REQUEST',$null,'Process')
   $wpf = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
   $refs = @('System.Drawing.dll','System.dll')
   foreach ($name in 'UIAutomationClient','UIAutomationTypes','WindowsBase') {
@@ -54,8 +58,17 @@ try {
     $refs += $dll
   }
   Add-Type -TypeDefinition ([IO.File]::ReadAllText($env:REA_UI_SOURCE)) -ReferencedAssemblies $refs
-  $snapshot = [ReaWindowsUI]::Observe($request.pid,$request.window_id,$request.executable,$request.sha256,$request.accessibility,$request.screenshot,$request.max_nodes)
-  [Console]::Write((ConvertTo-Json -InputObject $snapshot -Depth 12 -Compress))
+  $steps = [ReaWindowsUI+Step[]]@($request.steps)
+  $budget = @{ remaining = $request.output_bytes }
+  $emit = [Action[object]]{
+    param($frame)
+    $line = ConvertTo-Json -InputObject $frame -Depth 12 -Compress
+    $budget.remaining -= [Text.Encoding]::UTF8.GetByteCount($line) + 2
+    if ($budget.remaining -lt 0) { throw 'Windows UI scenario output budget exceeded. Reduce max_nodes or disable screenshots.' }
+    [Console]::WriteLine($line)
+    [Console]::Out.Flush()
+  }
+  [ReaWindowsUI]::Run($request.pid,$request.window_id,$request.executable,$request.sha256,$request.accessibility,$request.screenshot,$request.max_nodes,$steps,$emit)
 } catch {
   $failure = $_.Exception.GetBaseException()
   [Console]::Error.WriteLine($failure.Message)
@@ -69,8 +82,8 @@ try {
 const source = fileURLToPath(
   new URL("../../../bridge/native/ReaWindowsUI.cs", import.meta.url),
 );
-const operation = "observe_native_ui";
-const unavailable = (message: string) =>
+type Operation = "observe_native_ui" | "capture_native_ui_scenario";
+const unavailable = (operation: Operation, message: string) =>
   err(
     new AnalysisCapabilityUnavailableError(WINDOWS_UI.id, operation, message, {
       userMessage: message,
@@ -79,11 +92,16 @@ const unavailable = (message: string) =>
 
 // UI Automation reports ProcessId as Int32 and NativeWindowHandle as
 // the low 32 bits of the user handle. Never narrow an out-of-range input.
-const windowsInput = nativeUiObservationInputSchema.extend({
+const selectors = {
   pid: z.int32().positive(),
   window_id: z.uint32().positive("Choose a positive 32-bit HWND."),
-});
-type ObservationInput = z.output<typeof windowsInput>;
+};
+const windowsInput = nativeUiObservationInputSchema
+  .extend(selectors)
+  .transform((input) => ({ ...input, steps: [] }));
+const scenarioInput = nativeUiScenarioInputSchema.extend(selectors);
+type ObservationInput = z.output<typeof scenarioInput>;
+const outputBytes = NATIVE_UI_OUTPUT_BUDGET_BYTES / NATIVE_UI_OUTPUT_WEIGHT;
 const maxNodes = (input: ObservationInput) => Math.min(input.max_nodes, 2048);
 
 const capture = async (
@@ -91,11 +109,26 @@ const capture = async (
   input: ObservationInput,
   environment: Readonly<NodeJS.ProcessEnv>,
   context: {
+    operation: Operation;
     signal: AbortSignal | undefined;
     owners: Set<ProviderProcessSupervisor>;
   },
 ) => {
-  const { signal, owners } = context;
+  const { signal, owners, operation } = context;
+  const request = JSON.stringify({
+    ...input,
+    max_nodes: maxNodes(input),
+    executable: target.path,
+    sha256: target.sha256,
+    output_bytes: outputBytes,
+  });
+  if (request.length >= 32767)
+    return err(
+      new AnalysisInputError(operation, {
+        userMessage:
+          "The encoded Windows UI request exceeds the Windows environment variable limit. Shorten the scenario.",
+      }),
+    );
   const root =
     environment.SystemRoot ?? environment.SYSTEMROOT ?? "C:\\Windows";
   const snapshot = await runOwnedCommand(
@@ -119,17 +152,12 @@ const capture = async (
       hostEnvironment: environment,
       env: {
         REA_UI_SOURCE: source,
-        REA_UI_REQUEST: JSON.stringify({
-          ...input,
-          max_nodes: maxNodes(input),
-          executable: target.path,
-          sha256: target.sha256,
-        }),
+        REA_UI_REQUEST: request,
       },
     },
     {
       timeoutMs: input.native_ui_deadline_ms ?? DEFAULT_NATIVE_UI_DEADLINE_MS,
-      diagnosticBytes: NATIVE_UI_OUTPUT_BUDGET_BYTES / NATIVE_UI_OUTPUT_WEIGHT,
+      diagnosticBytes: outputBytes,
       acceptNonZeroExit: true,
     },
     {
@@ -140,60 +168,131 @@ const capture = async (
     },
   );
 
-  if (snapshot.exitCode !== 0) {
-    const message =
-      snapshot.stderr.text.slice(0, 1024).trim() || "Windows UI helper failed.";
-    const field =
-      snapshot.exitCode === 2
-        ? "pid"
-        : snapshot.exitCode === 3
-          ? "window_id"
-          : undefined;
-    if (field !== undefined)
-      return err(
-        new AnalysisInputError(operation, { userMessage: message }, [
-          { path: [field], reason: "invalid_value", message },
-        ]),
-      );
-    return unavailable(message);
+  if (snapshot.exitCode === 0)
+    return projectObservation(target, input, operation, snapshot.stdout.text);
+
+  const message =
+    snapshot.stderr.text.slice(0, 1024).trim() || "Windows UI helper failed.";
+  if (snapshot.stdout.text.length > 0) {
+    const failure = new AnalysisInputError(operation, {
+      userMessage: message,
+      conformsToInputContract: true,
+      remediationAction:
+        "Observe the window again before retrying. Earlier actions may have changed the application.",
+    });
+    return projectObservation(
+      target,
+      input,
+      operation,
+      snapshot.stdout.text,
+      failure,
+    );
   }
-  return projectObservation(target, input, snapshot.stdout.text);
+  const field =
+    snapshot.exitCode === 2
+      ? "pid"
+      : snapshot.exitCode === 3
+        ? "window_id"
+        : undefined;
+  if (field)
+    return err(
+      new AnalysisInputError(operation, { userMessage: message }, [
+        { path: [field], reason: "invalid_value", message },
+      ]),
+    );
+  return unavailable(operation, message);
 };
 
 const projectObservation = (
   target: BinaryTarget,
   input: ObservationInput,
+  operation: Operation,
   output: string,
+  failure?: AnalysisError,
 ) => {
-  const json = safeParseJson(output);
-  if (!json.ok) return unavailable("Invalid Windows UI helper response.");
-  const initial = nativeUiSnapshotSchema.parse(json.value);
+  // Only newline-terminated records count. A killed child may leave a partial frame.
+  const frames = output.split("\n").slice(0, -1);
   if (
-    initial.window.pid !== input.pid ||
-    initial.window.window_id !== input.window_id ||
-    initial.window.executable !== target.path ||
-    initial.nodes.length > maxNodes(input) ||
-    (!input.screenshot && initial.screenshot !== null) ||
-    (!input.accessibility && initial.nodes.length > 0)
+    !frames.length ||
+    frames.length > input.steps.length + 1 ||
+    (!failure && frames.length !== input.steps.length + 1)
+  )
+    return failure
+      ? err(failure)
+      : unavailable(operation, "Incomplete Windows UI response.");
+  const snapshots: z.output<typeof nativeUiSnapshotSchema>[] = [];
+  for (const line of frames) {
+    const json = safeParseJson(line);
+    const parsed = json.ok
+      ? nativeUiSnapshotSchema.safeParse(json.value)
+      : undefined;
+    if (!parsed?.success)
+      return failure
+        ? err(failure)
+        : unavailable(operation, "Invalid Windows UI response.");
+    snapshots.push(parsed.data);
+  }
+  const initial = snapshots[0];
+  if (
+    !initial ||
+    snapshots.some(
+      (n) =>
+        n.window.pid !== input.pid ||
+        n.window.window_id !== input.window_id ||
+        n.window.executable !== target.path ||
+        n.window.launch_time !== initial.window.launch_time ||
+        n.nodes.length > maxNodes(input) ||
+        (!input.screenshot && n.screenshot !== null) ||
+        (!input.accessibility && n.nodes.length > 0),
+    )
   )
     return unavailable(
+      operation,
       "Windows UI response did not match the selected window or capture scope.",
     );
+  const steps: z.output<typeof nativeUiResultSchema>["steps"] = [];
+  for (const [index, step] of input.steps.entries()) {
+    const before = snapshots[index];
+    if (!before) break;
+    const after = snapshots[index + 1] ?? null;
+    steps.push({
+      index,
+      kind: step.kind,
+      before,
+      after,
+      outcome: after
+        ? "completed"
+        : failure?._tag === "AnalysisCancelledError"
+          ? "cancelled"
+          : "failed",
+      reason: after
+        ? null
+        : (failure?.userMessage ?? failure?.message ?? "Capture incomplete"),
+    });
+    if (!after) break;
+  }
   const report = nativeUiResultSchema.parse({
     target_sha256: target.sha256,
     initial,
-    steps: [],
+    steps,
     restore: "leave-as-is",
     limitations: [
-      "Read-only UI Automation raw tree for one process. Paths can change. At most 2048 nodes, 64 levels and 512 UTF-16 units per field. Actions describe supported patterns only.",
-      "Window-only PrintWindow PNGs are scaled to 2048 pixels per side. Protected or hardware-rendered content may be blank. No desktop fallback. Screenshots can contain sensitive information.",
+      "UI Automation raw tree for one process. Paths can change. At most 2048 nodes, 64 levels and 512 UTF-16 units per field.",
+      "Window-only PrintWindow PNGs are scaled to 2048 pixels per side. Protected or hardware-rendered content may be blank. Screenshots and control values can contain sensitive information.",
+      ...(steps.length
+        ? [
+            "Actions target the preceding capture. Click invokes or toggles, key-entry replaces editable text, and scroll prefers vertical movement. Wait for delayed changes explicitly. Actions may persist even if a later capture fails.",
+          ]
+        : []),
     ],
   });
-  return ok(
-    createAnalysisExecution(report, WINDOWS_UI, {
-      limitations: report.limitations,
-    }),
-  );
+  return failure
+    ? err(failure.retainPartialObservation(report))
+    : ok(
+        createAnalysisExecution(report, WINDOWS_UI, {
+          limitations: report.limitations,
+        }),
+      );
 };
 
 export const windowsUiProvider = (
@@ -207,22 +306,32 @@ export const windowsUiProvider = (
     return {
       async execute(name, parameters, options) {
         if (closed || owners.size)
-          return unavailable(
-            "Close the previous Windows UI session before another observation.",
-          );
-        if (name === "health")
-          return ok(createAnalysisExecution(null, WINDOWS_UI));
-        if (name !== operation)
           return err(
             new AnalysisCapabilityUnavailableError(
               WINDOWS_UI.id,
               name,
-              "Only passive window observation is supported.",
+              "Close the previous Windows UI session before another observation.",
             ),
           );
+        if (name === "health")
+          return ok(createAnalysisExecution(null, WINDOWS_UI));
+        if (
+          name !== "observe_native_ui" &&
+          name !== "capture_native_ui_scenario"
+        )
+          return err(
+            new AnalysisCapabilityUnavailableError(
+              WINDOWS_UI.id,
+              name,
+              "Unsupported Windows UI operation.",
+            ),
+          );
+        const operation = name;
         const refusal = targetApplicabilityRefusal(WINDOWS_UI_TARGET, target);
-        if (refusal) return unavailable(refusal.reason);
-        const parsed = windowsInput.safeParse(parameters);
+        if (refusal) return unavailable(operation, refusal.reason);
+        const parsed = (
+          operation === "observe_native_ui" ? windowsInput : scenarioInput
+        ).safeParse(parameters);
         if (!parsed.success)
           return err(
             new AnalysisInputError(name, {
@@ -238,10 +347,20 @@ export const windowsUiProvider = (
               userMessage: "Enable screenshot or accessibility.",
             }),
           );
+        if (!input.accessibility && input.steps.some((s) => s.kind !== "wait"))
+          return err(
+            new AnalysisInputError(operation, {
+              userMessage: "Enable accessibility to select Windows controls.",
+            }),
+          );
         const signal = options?.signal;
         if (signal?.aborted) return err(cancelledBy(name, signal));
         try {
-          return await capture(target, input, environment, { signal, owners });
+          return await capture(target, input, environment, {
+            signal,
+            owners,
+            operation,
+          });
         } catch (cause: unknown) {
           if (cause instanceof OwnedCommandFailure && cause.cleanupOwner)
             owners.add(cause.cleanupOwner);
@@ -254,6 +373,24 @@ export const windowsUiProvider = (
                 { operation, cause },
               ),
             );
+          if (
+            cause instanceof OwnedCommandFailure &&
+            (cause.reason === "timeout" || signal?.aborted)
+          ) {
+            const failure = signal?.aborted
+              ? cancelledBy(name, signal)
+              : new AnalysisTimeoutError(
+                  name,
+                  input.native_ui_deadline_ms ?? DEFAULT_NATIVE_UI_DEADLINE_MS,
+                );
+            return projectObservation(
+              target,
+              input,
+              operation,
+              cause.snapshot?.stdout.text ?? "",
+              failure,
+            );
+          }
           if (signal?.aborted) return err(cancelledBy(name, signal));
           return err(
             new ProviderAdapterError(WINDOWS_UI.id, name, {

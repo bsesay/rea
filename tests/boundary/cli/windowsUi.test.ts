@@ -3,7 +3,7 @@ import { cliTest } from "../../support/cli/cliFixture.js";
 import { auxiliaryAnalysisProviderDeclarations } from "../../../src/composition/auxiliaryAnalysisProviders.js";
 
 it.each(["win32", "darwin", "linux"] as const)(
-  "routes passive window reads exactly once on %s",
+  "routes native window reads and actions exactly once on %s",
   (platform) => {
     const declarations = auxiliaryAnalysisProviderDeclarations({}, platform);
     const capabilities = declarations.flatMap((d) => d.capabilities);
@@ -23,7 +23,15 @@ it.each(["win32", "darwin", "linux"] as const)(
     });
     expect(
       capabilities.filter((c) => c.operation === "capture_native_ui_scenario"),
-    ).toMatchObject([{ available: platform === "darwin" }]);
+    ).toMatchObject([
+      {
+        available: platform !== "linux",
+        provider: {
+          id: platform === "win32" ? "native-windows-ui" : "native-macos",
+        },
+        effects: { mayShowUi: true, mayAccessNetwork: true },
+      },
+    ]);
   },
 );
 
@@ -68,5 +76,37 @@ cliTest.skipIf(process.platform !== "win32")(
       code: "invalid_request",
       message: expect.stringContaining("32-bit HWND"),
     });
+  },
+);
+cliTest.skipIf(process.platform !== "win32")(
+  "Windows scenarios validate accessibility and the owner before acting",
+  async ({ cli }) => {
+    for (const enabled of [true, false]) {
+      const result = await cli.run({
+        arguments: [
+          "capture-native-ui-scenario",
+          process.execPath,
+          "--pid",
+          String(process.pid),
+          "--window-id",
+          "1",
+          "--steps",
+          JSON.stringify([
+            { kind: "key-entry", path: [0], text: "sample" },
+            { kind: "scroll", path: [1], direction: "increment" },
+            { kind: "click", path: [2] },
+          ]),
+          "--accessibility=" + String(enabled),
+          "--json",
+        ],
+      });
+      expect(result.exitCode).not.toBe(0);
+      expect(result.json).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining(
+          enabled ? "HWND" : "Enable accessibility",
+        ),
+      });
+    }
   },
 );

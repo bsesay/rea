@@ -1326,15 +1326,55 @@ For MCP, call `open_binary` on the same path, then `observe_native_ui` with
 to false for tree-only reads or `accessibility` to false for image-only reads.
 Finish with `close_binary`.
 
-The raw tree stays within the selected process. It reports supported Invoke
-and Toggle patterns without executing them. Password control text and
+The raw tree stays within the selected process. Passive observation lists
+supported patterns without executing them. Password control text and
 descendants are omitted. Other text and screenshots may contain private data.
 Check `gaps` and `truncated` for omissions. The Windows reader visits up to
 2,048 elements at depths 0 through 64, with 512 UTF-16 units per text field.
 PrintWindow captures the selected HWND only and scales the PNG to fit within
 2,048 × 2,048 pixels. The source bitmap is limited to 64 MiB. A minimized
 window may have no image, and GPU-rendered or protected content can be blank.
-There is no desktop capture fallback. Interactive scenarios remain macOS-only.
+There is no desktop capture fallback.
+
+#### Interact with Windows controls
+
+Use `capture_native_ui_scenario` for explicitly requested actions. Select
+the current window and inspect `initial.nodes` with `observe_native_ui`
+first. Check each control's role, title and actions. Pass its numeric
+`path` array and keep accessibility enabled. Paths can change with layout.
+
+| Step        | Required pattern            | Effect                                                                                            |
+| ----------- | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| `click`     | Invoke or Toggle            | Invokes the control or toggles its state.                                                         |
+| `key-entry` | SetValue on a writable Edit | Replaces the full field value with `text`.                                                        |
+| `scroll`    | Scroll                      | Moves one small `increment` or `decrement`, vertically when available and horizontally otherwise. |
+| `wait`      | None                        | Waits for `milliseconds` before the next capture.                                                 |
+
+In a disposable Out-GridView window, for example, assign the observed
+Search, DataGrid and Clear Search Text nodes to `$search`, `$grid` and
+`$clear`. Use the owning process for `$app` and its window handle for `$hwnd`.
+
+```powershell
+$steps = @(
+  @{kind="key-entry"; path=$search.path; text="Blue"}
+  @{kind="wait"; milliseconds=700}
+  @{kind="scroll"; path=$grid.path; direction="increment"}
+  @{kind="click"; path=$clear.path}
+) | ConvertTo-Json -Depth 5 -Compress
+node scripts/rea.mjs capture-native-ui-scenario $app.Path --pid $app.Id --window-id $hwnd --steps $steps --screenshot=false --json
+```
+
+REA rechecks the process, window and selected control against the preceding
+capture within the scenario. It refuses missing, disabled, password and
+foreign controls. There is no global input fallback. A failure stops the
+sequence. Check partial observations and re-read the window before retrying.
+Earlier actions may have changed files or triggered network requests.
+REA leaves those changes in place.
+
+Do not supply secrets. Text can appear in command arguments and evidence.
+The encoded request must fit a Windows environment variable (under 32,767
+UTF-16 units). The default deadline is 180 seconds for the entire scenario.
+Reduce the node limit or disable screenshots to fit the 64 MiB report budget.
 
 ### macOS
 

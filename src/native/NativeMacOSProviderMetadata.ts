@@ -31,7 +31,10 @@ export const nativeMacOSCapabilities = (
   return Object.freeze(
     [
       ...NATIVE_TOOL_CONTRACTS.filter(
-        ({ name }) => platform !== "win32" || name !== "observe_native_ui",
+        ({ name }) =>
+          platform !== "win32" ||
+          (name !== "observe_native_ui" &&
+            name !== "capture_native_ui_scenario"),
       ),
       { name: "inspect_native_dispatch_metadata" as const },
     ].map((contract): CapabilityDescriptor => {
@@ -45,7 +48,8 @@ export const nativeMacOSCapabilities = (
       return Object.freeze({
         provider: NATIVE_MACOS_PROVIDER_IDENTITY,
         operation: contract.name,
-        ...(contract.name === "observe_native_ui"
+        ...(contract.name === "observe_native_ui" ||
+        contract.name === "capture_native_ui_scenario"
           ? {
               targetApplicability: {
                 kinds: ["executable"] as const,

@@ -84,14 +84,14 @@ const registerNativeUiCommands = (
     contractNamed(NATIVE_TOOL_CONTRACTS, "capture_native_ui_scenario"),
     {
       description:
-        "Run declarative AX actions or waits in one exact native application window",
+        "Run declarative accessibility actions or waits in one exact native application window",
       sessionTarget,
       runtimeJson: { steps: "steps must be valid JSON" },
       fields: {
         ...fields,
         steps: {
           description:
-            "Required JSON array of one or more declarative AX actions or waits",
+            "Required JSON array of one or more declarative accessibility actions or waits",
         },
       },
     },
